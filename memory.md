@@ -830,3 +830,4 @@
 - **2026-11-16** — Sales Target names match ignoring spaces / dashes, short names whole-word; Recount from date button (§41).
 - **2026-11-16** — Deployed to production during shop hours at the owner's request (version b6160564, 16:18 IST), after D1 migration 0012 on remote. Smoke test: /login 200, /dashboard 307, /api/items 401, /api/staff/tasks/recount 401, /realtime 426. Still to do by Admin/Manager: Recount the 4 "November 2026" targets from 2026-11-01; fill the UTR for SVAK2026RI00012 (DO B443597074).
 - **2026-11-16** — DO upload: several products with the DO's model → the only one in stock is picked (§41).
+- **2026-11-16** — Deployed to production at the owner's request (version 28daf07c, 19:28 IST): DO upload picks the only in-stock product. Smoke test: /login 200, /dashboard 307, /api/items 401, /realtime 426.
