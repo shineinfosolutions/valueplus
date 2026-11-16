@@ -1718,8 +1718,13 @@ export function InvoiceCreationModal({
         const fits = (catalogItems as any[]).filter(
           (c: any) => c.status !== "inactive" && (norm(c.name).includes(modelText) || norm(c.code) === modelText || norm(c.vpCode) === modelText)
         );
+        // Several products with that model (e.g. an old duplicate in the list): when only one of them has stock, that one.
+        const inStock = fits.filter((c: any) => (Number(c.currentStock) || 0) > 0);
         if (fits.length === 1) {
           setDoAutoProduct(fits[0]);
+        } else if (fits.length > 1 && inStock.length === 1) {
+          setDoAutoProduct(inStock[0]);
+          toast.info(`${fits.length} products carry the model ${d.model}; the one in stock (${inStock[0].name}) was chosen. Change it below if needed.`);
         } else if (fits.length > 1) {
           toast.info(`${fits.length} products carry the model ${d.model}. Choose the right one below.`);
         } else {
