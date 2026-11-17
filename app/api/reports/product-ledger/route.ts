@@ -5,6 +5,8 @@ import connectToDatabase from "@/lib/db";
 import Invoice from "@/models/Invoice";
 import Item from "@/models/Item";
 import { stockRead } from "@/lib/d1/area-reads";
+import AuditLog from "@/models/AuditLog";
+import { sheetCostChanges } from "@/lib/price-restore";
 
 export async function GET(req: Request) {
   try {
@@ -329,6 +331,37 @@ export async function GET(req: Request) {
     // Newest first for display
     transactions.reverse();
 
+    // The Opening row's detail (owner, 2026-11-18): when the product was added and every change of its purchase cost
+    // by a price-sheet upload or the Admin's restore, from the audit log.
+    let costChanges: any[] = [];
+    try {
+      const nameNow = String(item?.name || itemName || "").trim();
+      const logs: any[] = await AuditLog.find({
+        action: { $in: ["item.price.import", "item.price.restore"] },
+        $or: [{ "metadata.updates.name": nameNow }, { "metadata.items.name": nameNow }],
+      })
+        .select("action createdAt performedBy entityRef metadata")
+        .lean();
+      const sheetChanges = (sheetCostChanges(logs).get(nameNow) || []).map((c) => ({ ...c, kind: "sheet" }));
+      const restores = logs
+        .filter((l) => l.action === "item.price.restore")
+        .flatMap((l) =>
+          (l.metadata?.items || [])
+            .filter((x: any) => String(x?.name || "").trim() === nameNow)
+            .map((x: any) => ({ at: new Date(l.createdAt).toISOString(), by: l.performedBy || "", sheet: "Restored by the Admin", oldCost: Number(x.from), newCost: Number(x.to), kind: "restore" }))
+        );
+      costChanges = [...sheetChanges, ...restores].sort((a, b) => String(a.at).localeCompare(String(b.at)));
+    } catch (e) {
+      console.warn("Notice: cost history for the product ledger:", e);
+    }
+    const openingDetail = {
+      addedOn: item?.createdAt ? new Date(item.createdAt).toISOString() : null,
+      recordedOpeningStock: Number(item?.openingStock) || 0,
+      originalCost: costChanges.length > 0 ? costChanges[0].oldCost : purchaseCost,
+      costNow: purchaseCost,
+      costChanges,
+    };
+
     const currentStock = (Number(item?.showroomStock ?? item?.currentStock ?? 0) + Number(item?.godownStock ?? 0));
     const avgSellingPrice = totalSoldQty > 0 ? Math.round(totalSoldRevenue / totalSoldQty) : Number(item?.sellingPrice || 0);
     const grossMarginPct = totalSoldRevenue > 0 ? Number(((totalProfit / totalSoldRevenue) * 100).toFixed(2)) : 0;
@@ -380,6 +413,7 @@ export async function GET(req: Request) {
           reconcileDiff: currentStock - ledgerClosingBalance,
         },
         transactions,
+        openingDetail,
         serials: (serials as any[]).map((s: any) => ({
           serialNumber: s.serialNumber,
           status: s.status || "AVAILABLE",

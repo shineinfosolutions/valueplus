@@ -2,6 +2,7 @@ import { istToday, istDayStart, istDayEnd, istMonthStart, addDaysIst } from "@/l
 import { NextResponse } from "next/server";
 import connectToDatabase from "@/lib/db";
 import Invoice from "@/models/Invoice";
+import { leaderboardRows } from "@/lib/leaderboard";
 
 export async function GET(req: Request) {
   try {
@@ -45,6 +46,20 @@ export async function GET(req: Request) {
       filteredInvoices = inDays(`${lastDayOfLastMonth.slice(0, 7)}-01`, lastDayOfLastMonth);
     }
     
+    // The Staff Leaderboard (?view=leaderboard): cancelled bills left out, credit notes taken off, one row per person
+    // however the name is typed, each with its bills, sale by day and incentive (lib/leaderboard.ts). The dashboard's
+    // figures below are unchanged.
+    if (searchParams.get("view") === "leaderboard") {
+      const rows = leaderboardRows(filteredInvoices);
+      return NextResponse.json({
+        success: true,
+        range,
+        data: rows,
+        totalInvoicesInPeriod: rows.reduce((t, r) => t + r.totalInvoices, 0),
+        totalRevenueInPeriod: rows.reduce((t, r) => t + r.totalSales, 0),
+      });
+    }
+
     // Group metrics by staff
     const staffMap: Record<string, {
       staffName: string;

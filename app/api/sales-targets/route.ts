@@ -19,7 +19,9 @@ export async function GET(req: Request) {
     if (!actor) return NextResponse.json({ success: false, error: "You must be signed in." }, { status: 401 });
     const staff = new URL(req.url).searchParams.get("staff");
     // Who may see which task: the same rule as Staff Tasks (lib/repo/staff, through the read:staff switch).
-    const tasks: any[] = (await readStaff<any[]>("tasks.list", { actor: { id: actor.id, name: actor.name, role: actor.role }, staff, status: null })).filter(
+    // The Cashier and Accounts see the Staff Leaderboard: from it they may look at one person's targets (read only).
+    const listRole = staff && ["cashier", "accounts"].includes(actor.role) ? "manager" : actor.role;
+    const tasks: any[] = (await readStaff<any[]>("tasks.list", { actor: { id: actor.id, name: actor.name, role: listRole }, staff, status: null })).filter(
       (t: any) => t.taskType === "sales_target"
     );
     if (tasks.length === 0) return NextResponse.json({ success: true, data: [] });

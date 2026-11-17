@@ -45,6 +45,8 @@ import { ItemIncentiveDialog } from "@/components/items/ItemIncentiveDialog";
 import { cleanRules, flatFieldsFor, liveRulesOf, rulesOf, ruleText } from "@/lib/incentive-rules";
 import { ProductReferenceImportModal } from "@/components/masters/ProductReferenceImportModal";
 import { VspSheetImportModal } from "@/components/masters/VspSheetImportModal";
+import { PriceRestoreDialog } from "@/components/masters/PriceRestoreDialog";
+import { OpeningDetailDialog } from "@/components/masters/OpeningDetailDialog";
 import { VpCodeImportModal } from "@/components/masters/VpCodeImportModal";
 import { BillingEntityBadge } from "@/components/shared/BillingEntityPicker";
 import { BILLING_ENTITY_LIST, entityOf } from "@/lib/billing-entity";
@@ -170,6 +172,9 @@ function ItemsPageContent() {
   const canSetIncentive = ["admin", "superadmin", "manager", "cashier"].includes(userRole);
   const [productReferenceOpen, setProductReferenceOpen] = useState(false);
   const [vspImportOpen, setVspImportOpen] = useState(false);
+  const [priceRestoreOpen, setPriceRestoreOpen] = useState(false);
+  // The ledger's Opening row, opened like a bill.
+  const [openingRow, setOpeningRow] = useState<any | null>(null);
   const [vpCodeImportOpen, setVpCodeImportOpen] = useState(false);
   // Putting VP codes on products from a sheet: the same people who can update prices from a sheet.
   const canImportVpCodes = ["admin", "superadmin", "manager", "accounts"].includes(userRole);
@@ -682,6 +687,17 @@ function ItemsPageContent() {
             >
               <UploadCloud className="w-3.5 h-3.5 mr-1.5" /> Update Prices from Sheet
             </Button>
+            {(userRole === "admin" || userRole === "superadmin") && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setPriceRestoreOpen(true)}
+                className="text-xs border-amber-300 text-amber-800 hover:bg-amber-50"
+                title="Put back purchase costs that price-sheet uploads changed"
+              >
+                Restore purchase cost
+              </Button>
+            )}
             {canImportVpCodes && (
               <Button
                 variant="outline"
@@ -2145,7 +2161,12 @@ function ItemsPageContent() {
                         ? "bg-blue-100 text-blue-800"
                         : "bg-amber-100 text-amber-900";
                       return (
-                        <div key={t.id} className="bg-white border border-slate-200 rounded-lg p-3 hover:shadow-md transition-shadow">
+                        <div
+                          key={t.id}
+                          className={cn("bg-white border border-slate-200 rounded-lg p-3 hover:shadow-md transition-shadow", isOpening && "cursor-pointer hover:border-[#3F63AD]")}
+                          onClick={isOpening ? () => setOpeningRow(t) : undefined}
+                          title={isOpening ? "Open the opening stock details" : undefined}
+                        >
                           <div className="flex justify-between items-start mb-2">
                             <div className="min-w-0">
                               <div className="font-bold text-foreground text-sm flex items-center gap-2 flex-wrap">
@@ -2235,6 +2256,20 @@ function ItemsPageContent() {
       <VpCodeImportModal
         open={vpCodeImportOpen}
         onOpenChange={setVpCodeImportOpen}
+        onApplied={() => queryClient.invalidateQueries({ queryKey: ["items"] })}
+      />
+
+      <OpeningDetailDialog
+        open={!!openingRow}
+        onClose={() => setOpeningRow(null)}
+        product={viewingItem}
+        row={openingRow}
+        detail={ledgerData?.openingDetail}
+      />
+
+      <PriceRestoreDialog
+        open={priceRestoreOpen}
+        onOpenChange={setPriceRestoreOpen}
         onApplied={() => queryClient.invalidateQueries({ queryKey: ["items"] })}
       />
 
