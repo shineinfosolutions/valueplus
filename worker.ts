@@ -144,6 +144,7 @@ export default {
   //  - 10:00-10:04 India time (the 10:00 run) -> "office time has started" for all staff, and GIDA order
   //    housekeeping (7-day clear-out + pending reminder), each once a day;
   //  - always -> attendance alerts (not checked in from 10:00, break over and not at the store);
+  //  - from 20:00 -> cashier audit reminders (sent at 20:50, 21:20 ... by /api/cron/cashier-audit);
   //  - always -> copy of the master data into D1 (/api/cron/d1-sync).
   async scheduled(_event: unknown, env: any, ctx: ExecutionContext) {
     const hit = async (path: string) => {
@@ -162,6 +163,8 @@ export default {
       ctx.waitUntil(hit("/api/cron/stock-orders"));
     }
     ctx.waitUntil(hit("/api/cron/attendance"));
+    // Cashier: from 8:50 PM every 30 minutes, what is still pending before checkout (stock + cash audits).
+    if (ist.getUTCHours() >= 20) ctx.waitUntil(hit("/api/cron/cashier-audit"));
     // Copy of the master data into D1 (Phase 1 of docs/D1_MIGRATION_PLAN.md; MongoDB stays the only source of
     // truth). Its own request and its own waitUntil, and `hit` catches everything, so a failure here can never
     // affect the attendance run above.

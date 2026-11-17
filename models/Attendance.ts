@@ -36,6 +36,8 @@ export interface IAttendance extends Document {
   /** Minutes the app was closed / in the background during the shift (location unknown). */
   unknownMinutes?: number;
   lastPresence?: { state: "in" | "out"; at: Date; distanceM?: number; lat?: number; lng?: number };
+  /** The Admin let this cashier check out without the day's audits (lib/cashier-checkout.ts). */
+  auditCheckoutOverride?: { by: string; reason: string; at: Date };
 }
 
 export interface IAwayPeriod {
@@ -118,6 +120,8 @@ const AttendanceSchema = new Schema<IAttendance>(
     },
     totalAwayMinutes: { type: Number, default: 0 },
     unknownMinutes: { type: Number, default: 0 },
+    /** The Admin let this cashier check out without the day's cash / stock audits (lib/cashier-checkout.ts). */
+    auditCheckoutOverride: { type: { by: String, reason: String, at: Date, _id: false }, default: undefined },
     lastPresence: {
       state: { type: String, enum: ["in", "out"] },
       at: { type: Date },

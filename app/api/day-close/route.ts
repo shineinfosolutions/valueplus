@@ -5,6 +5,7 @@ import DayClose from "@/models/DayClose";
 import { getCashRegisterSummary } from "@/lib/cashRegister";
 import { CASH_NOTE_VALUES, denominationTotal } from "@/lib/cashDenominations";
 import { readStock } from "@/lib/repo/stock/shadow-read";
+import { tonightWindowDate } from "@/lib/cashier-checkout";
 
 function toDateStr(d: Date): string {
   return d.toISOString().split("T")[0];
@@ -68,7 +69,11 @@ export async function GET(req: Request) {
     const history = await readStock("dayCloses.history", {});
     // What the drawer should hold at the end of the pending day (start, cash in, cash out).
     const pendingSummary = pendingDate ? await expectedForDay(pendingDate) : null;
-    return NextResponse.json({ success: true, data: { pendingDate, pendingSummary, history } });
+    // From 8:30 PM today's own cash audit can be done the same night (optional; it does not lock anything).
+    const tonight = !pendingDate ? tonightWindowDate() : null;
+    const tonightDate = tonight && !(await DayClose.findOne({ date: tonight }).select("_id").lean()) ? tonight : null;
+    const tonightSummary = tonightDate ? await expectedForDay(tonightDate) : null;
+    return NextResponse.json({ success: true, data: { pendingDate, pendingSummary, tonightDate, tonightSummary, history } });
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
   }
@@ -79,7 +84,15 @@ export async function POST(req: Request) {
     const body = await req.json();
     await connectToDatabase();
 
-    const pendingDate = await getPendingDate();
+    // A past day still open is always closed first. With none, `tonight: true` closes today (from 8:30 PM).
+    const pastPending = await getPendingDate();
+    let pendingDate = pastPending;
+    if (!pendingDate && body.tonight) {
+      pendingDate = tonightWindowDate();
+      if (!pendingDate) {
+        return NextResponse.json({ success: false, error: "Tonight's cash audit opens at 8:30 PM." }, { status: 400 });
+      }
+    }
     if (!pendingDate) {
       return NextResponse.json({ success: false, error: "No day-close is pending right now." }, { status: 400 });
     }

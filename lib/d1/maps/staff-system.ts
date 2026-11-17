@@ -123,6 +123,8 @@ const ATTENDANCE_COLUMNS: Column[] = [
   sub("lastPresence", "distanceM", "real"),
   sub("lastPresence", "lat", "real"),
   sub("lastPresence", "lng", "real"),
+  // Admin let a cashier check out without the day's audits (lib/cashier-checkout.ts): { by, reason, at }.
+  f("auditCheckoutOverride", "json"),
 ];
 
 // ---------------------------------------------------------------------------

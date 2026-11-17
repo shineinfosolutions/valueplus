@@ -82,7 +82,7 @@ export interface MeSummary {
   estimates?: any[] | null;
   leaves?: any[] | null;
   discounts?: any[] | null;
-  dayClose?: { pendingDate: string | null } | null;
+  dayClose?: { pendingDate: string | null; tonightDate?: string | null } | null;
   financeReminders?: any[] | null;
   leadShareInbox?: any[] | null;
 }
@@ -139,7 +139,10 @@ export function shapeMeSummary(role: string, actorId: string, raw: RawSummaryPar
         break;
       }
       case "dayClose":
-        out.dayClose = json && typeof json === "object" && "pendingDate" in json ? { pendingDate: json.pendingDate ?? null } : null;
+        out.dayClose =
+          json && typeof json === "object" && "pendingDate" in json
+            ? { pendingDate: json.pendingDate ?? null, tonightDate: json.tonightDate ?? null }
+            : null;
         break;
       case "financeReminders":
         out.financeReminders = listOf(json);

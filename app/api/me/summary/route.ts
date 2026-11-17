@@ -3,7 +3,7 @@ import connectToDatabase from "@/lib/db";
 import { getActor } from "@/lib/requirePermission";
 import { ADMIN_ROLES } from "@/lib/change-requests";
 import { salesRead } from "@/lib/repo/sales/shadow";
-import { getPendingDayCloseDate } from "@/lib/day-close-pending";
+import { getPendingDayCloseDate, getTonightDayCloseDate } from "@/lib/day-close-pending";
 import { shapeMeSummary, summarySectionsForRole, type RawSummaryParts, type SummarySection } from "@/lib/me-summary";
 import { GET as getNotifications } from "@/app/api/notifications/route";
 import { GET as getEstimates } from "@/app/api/estimates/route";
@@ -50,7 +50,10 @@ export async function GET(req: Request) {
       estimates: async () => body(await getEstimates(sub("/api/estimates?approval=pending"))),
       leaves: async () => body(await getLeaveRequests(sub("/api/staff/leave-requests?status=pending&decidable=1"))),
       discounts: async () => body(await getDiscountApprovals(sub("/api/discount-approvals?status=pending"))),
-      dayClose: async () => ({ pendingDate: await getPendingDayCloseDate() }),
+      dayClose: async () => {
+        const pendingDate = await getPendingDayCloseDate();
+        return { pendingDate, tonightDate: await getTonightDayCloseDate(pendingDate) };
+      },
       financeReminders: async () => body(await getFinanceReminders()),
       leadShareInbox: async () => body(await getLeads(sub("/api/crm/leads?shareInbox=1"))),
     };

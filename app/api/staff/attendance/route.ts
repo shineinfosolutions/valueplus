@@ -11,6 +11,8 @@ import { notifyRoles } from "@/lib/notify";
 import { getShift } from "@/lib/shift-settings";
 import { closeAwayAtCheckout } from "@/lib/presence";
 import { readStaff } from "@/lib/repo/staff/shadow-read";
+import { CASHIER_ROLES, checkoutPending } from "@/lib/cashier-checkout";
+import AuditLog from "@/models/AuditLog";
 
 // Helper: Get IST Date string (YYYY-MM-DD)
 function getISTDate(d = new Date()): string {
@@ -237,6 +239,38 @@ export async function POST(req: Request) {
     }
 
     // ─────────────────────────────────────────────────────────────
+    // ADMIN: let a cashier check out today without the audits (emergency), with a reason.
+    // ─────────────────────────────────────────────────────────────
+    if (action === "allow_checkout") {
+      const me = await getActor();
+      if (!me || !["admin", "superadmin"].includes(me.role)) {
+        return NextResponse.json({ success: false, error: "Only the Admin can allow this." }, { status: 403 });
+      }
+      const reason = String(body.reason || "").trim();
+      if (reason.length < 3) return NextResponse.json({ success: false, error: "Write the reason." }, { status: 400 });
+      const rec: any = await Attendance.findOne({ staffName, date: targetDate });
+      if (!rec || !rec.checkInTime || rec.checkInTime === "--") {
+        return NextResponse.json({ success: false, error: `${staffName} has not checked in on ${targetDate}.` }, { status: 400 });
+      }
+      rec.auditCheckoutOverride = { by: me.name, reason: reason.slice(0, 300), at: new Date() };
+      rec.markModified("auditCheckoutOverride");
+      await rec.save();
+      await AuditLog.create({
+        action: "attendance.checkout.override",
+        entityType: "Attendance",
+        entityRef: `${staffName} ${targetDate}`,
+        entityId: String(rec._id),
+        reason: `Admin allowed checkout without the day's audits: ${reason}`,
+        performedBy: me.name,
+        performedByUserId: me.id,
+        performedByRole: me.role,
+        pinVerified: false,
+        metadata: { pending: await checkoutPending(targetDate) },
+      }).catch(() => {});
+      return NextResponse.json({ success: true, message: `${staffName} can now check out today.` });
+    }
+
+    // ─────────────────────────────────────────────────────────────
     // 2. ACTION: CHECK-OUT
     // ─────────────────────────────────────────────────────────────
     if (action === "check_out") {
@@ -258,6 +292,34 @@ export async function POST(req: Request) {
           success: false,
           error: `${staffName} has already checked out for today at ${record.checkOutTime}`,
         }, { status: 400 });
+      }
+
+      // A cashier checks out only after the day's cash audit and the Electronic and Mobile stock audits are done
+      // (lib/cashier-checkout.ts), unless the Admin allowed this checkout.
+      const outRole = String((record as any).staffRole || staffRole || "").toLowerCase();
+      if (CASHIER_ROLES.includes(outRole) && !(record as any).auditCheckoutOverride?.by) {
+        const pendingAudits = await checkoutPending(targetDate);
+        if (pendingAudits.length > 0) {
+          try {
+            await notifyRoles(["admin", "superadmin"], {
+              type: "general",
+              title: `${staffName} cannot check out yet`,
+              message: `${staffName} tried to check out at ${currentISTTime}. Still pending: ${pendingAudits.join(", ")}. You can allow the checkout on Staff Attendance.`,
+              link: "/staff/attendance",
+              createdBy: staffName,
+            });
+          } catch (e) {
+            console.warn("Notice: checkout blocked notice:", e);
+          }
+          return NextResponse.json(
+            {
+              success: false,
+              pendingAudits,
+              error: `Finish today's ${pendingAudits.join(", ")} before checking out.`,
+            },
+            { status: 400 }
+          );
+        }
       }
 
       record.checkOutTime = currentISTTime;

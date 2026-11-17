@@ -1,5 +1,6 @@
 import { istToday } from "@/lib/ist";
 import { readStock } from "@/lib/repo/stock/shadow-read";
+import { tonightWindowDate } from "@/lib/cashier-checkout";
 
 /**
  * The earliest past business day with no DayClose record yet, or null if everything up to
@@ -28,4 +29,13 @@ export async function getPendingDayCloseDate(): Promise<string | null> {
   if (!latest) return yesterdayStr;
   if (latest.date >= yesterdayStr) return null;
   return addDays(latest.date, 1);
+}
+
+/** Today, when it is 8:30 PM or later and today's cash audit is not done yet (nothing past pending): it can be done now. */
+export async function getTonightDayCloseDate(pendingDate: string | null): Promise<string | null> {
+  if (pendingDate) return null;
+  const tonight = tonightWindowDate();
+  if (!tonight) return null;
+  const latest: any = await readStock("dayCloses.latestDate", {});
+  return latest && latest.date >= tonight ? null : tonight;
 }

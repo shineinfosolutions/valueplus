@@ -160,7 +160,11 @@ function AttendancePunchWidgetBody() {
         }),
       });
       const json = await res.json();
-      if (!json.success) throw new Error(json.error || "Action failed");
+      if (!json.success) {
+        const err: any = new Error(json.error || "Action failed");
+        err.pendingAudits = json.pendingAudits;
+        throw err;
+      }
       return json;
     },
     onSuccess: (data: any) => {
@@ -173,7 +177,23 @@ function AttendancePunchWidgetBody() {
       setAdvanceAmount("");
       setLeaveReason("");
     },
-    onError: (err: any) => toast.error(err.message),
+    onError: (err: any) => {
+      // A cashier's checkout waits for the day's audits: offer to open what is pending.
+      if (Array.isArray(err.pendingAudits) && err.pendingAudits.length > 0) {
+        const cashPending = err.pendingAudits.includes("cash audit");
+        const stockPending = err.pendingAudits.some((p: string) => /stock audit/i.test(p));
+        toast.error(err.message, {
+          duration: 10000,
+          action: cashPending
+            ? { label: "Cash audit", onClick: () => window.dispatchEvent(new Event("open-tonight-cash-audit")) }
+            : stockPending
+            ? { label: "Stock audit", onClick: () => (window.location.href = "/inventory/audit") }
+            : undefined,
+        });
+        return;
+      }
+      toast.error(err.message);
+    },
   });
 
   const shiftDisplay = shiftConfig

@@ -56,7 +56,7 @@ test("shaping keeps only the fields the pop-ups show", () => {
   assert.deepEqual(out.discounts, [
     { _id: "d1", itemName: "TV", brand: "LG", percent: 9, quantity: 1, context: "bill", customerName: "Ravi", sellingPrice: 100, price: 91, requestedBy: "Amit", requestedByRole: "salesman", tier: "cashier" },
   ]);
-  assert.deepEqual(out.dayClose, { pendingDate: "2026-11-12" });
+  assert.deepEqual(out.dayClose, { pendingDate: "2026-11-12", tonightDate: null });
   assert.equal("approvals" in out, false);
   assert.equal("leaves" in out, false);
 });
@@ -95,7 +95,7 @@ test("approvals count and day-close shapes", () => {
   const admin = shapeMeSummary("admin", "u1", { approvals: 3 });
   assert.deepEqual(admin.approvals, { pendingCount: 3 });
   const noneDue = shapeMeSummary("accounts", "u1", { dayClose: { pendingDate: null }, financeReminders: { success: true, data: [{ doId: "D1", amount: 10 }] } });
-  assert.deepEqual(noneDue.dayClose, { pendingDate: null });
+  assert.deepEqual(noneDue.dayClose, { pendingDate: null, tonightDate: null });
   assert.deepEqual(noneDue.financeReminders, [{ doId: "D1", amount: 10 }]);
 });
 

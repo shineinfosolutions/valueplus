@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { Lock } from "lucide-react";
+import { Lock, Moon, X } from "lucide-react";
 import { CASH_NOTE_VALUES, denominationTotal } from "@/lib/cashDenominations";
 
 // Sales/billing + the cash register itself are genuinely blocked — no way
@@ -50,6 +50,23 @@ export function DayCloseGate() {
   if (summary?.dayClose) lastKnownPending.current = summary.dayClose.pendingDate || null;
 
   const pendingDate = isAuditRole ? lastKnownPending.current : null;
+  // From 8:30 PM, with nothing past pending: today's own cash audit can be done now (optional, locks nothing).
+  const tonightDate = isAuditRole && !pendingDate ? summary?.dayClose?.tonightDate || null : null;
+  const [tonightOpen, setTonightOpen] = useState(false);
+  // Opened from the reminder (?cashAudit=tonight) or from a refused checkout ("open-tonight-cash-audit" event).
+  useEffect(() => {
+    if (!tonightDate) return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("cashAudit") === "tonight") {
+      setTonightOpen(true);
+      params.delete("cashAudit");
+      const q = params.toString();
+      window.history.replaceState(null, "", window.location.pathname + (q ? `?${q}` : ""));
+    }
+    const open = () => setTonightOpen(true);
+    window.addEventListener("open-tonight-cash-audit", open);
+    return () => window.removeEventListener("open-tonight-cash-audit", open);
+  }, [tonightDate]);
   // Matched as a whole path segment: a bare startsWith("/sales") also caught the
   // /salesman panel URL and locked the salesman's home screen.
   const isBlockedRoute = BLOCKED_PREFIXES.some((p) => pathname === p || pathname?.startsWith(`${p}/`));
@@ -94,6 +111,8 @@ export function DayCloseGate() {
           notes,
           closedBy: session?.user?.name || "Admin / Cashier",
           closedByRole: userRole,
+          // Tonight's own audit (only used when no past day is pending).
+          ...(showBlock ? {} : { tonight: true }),
         }),
       });
       const json = await res.json();
@@ -101,7 +120,8 @@ export function DayCloseGate() {
       return json.data;
     },
     onSuccess: () => {
-      toast.success("Day-close recorded. Sales and Cash pages are unlocked.");
+      toast.success(showBlock ? "Day-close recorded. Sales and Cash pages are unlocked." : "Tonight's cash audit recorded.");
+      setTonightOpen(false);
       setNoteCounts(emptyCounts());
       setCoinsAmount("");
       setNotes("");
@@ -124,21 +144,43 @@ export function DayCloseGate() {
     closeMutation.mutate();
   };
 
-  if (!showBlock) return null;
+  if (!showBlock && !tonightDate) return null;
+
+  // Tonight's audit, not opened: a small button at the bottom of the screen.
+  if (!showBlock && !tonightOpen) {
+    return (
+      <button
+        type="button"
+        onClick={() => setTonightOpen(true)}
+        className="fixed bottom-20 right-4 z-[90] flex items-center gap-2 rounded-full bg-slate-900 px-4 py-2.5 text-xs font-bold text-white shadow-lg hover:bg-slate-800 sm:bottom-6"
+      >
+        <Moon className="h-4 w-4" /> Do tonight&apos;s cash audit
+      </button>
+    );
+  }
 
   return (
-    <div className="fixed inset-0 z-[100] bg-white flex items-center justify-center p-4 overflow-y-auto">
+    <div className={`fixed inset-0 z-[100] flex items-center justify-center p-4 overflow-y-auto ${showBlock ? "bg-white" : "bg-black/50"}`}>
       <div className="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-xl p-5 sm:p-6 my-auto">
         <div className="flex items-center gap-3 mb-4">
           <div className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-600 shrink-0">
-            <Lock className="w-5 h-5" />
+            {showBlock ? <Lock className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
           </div>
-          <div>
-            <h2 className="text-base font-black text-slate-900">Daily Cash Audit Pending — {pendingDate}</h2>
+          <div className="min-w-0 flex-1">
+            <h2 className="text-base font-black text-slate-900">
+              {showBlock ? `Daily Cash Audit Pending — ${pendingDate}` : `Tonight's Cash Audit — ${tonightDate}`}
+            </h2>
             <p className="text-xs text-slate-500">
-              Sales, Billing and the Cash Register stay locked here until the previous day's audit is submitted.
+              {showBlock
+                ? "Sales, Billing and the Cash Register stay locked here until the previous day's audit is submitted."
+                : "Count today's cash before you check out. Cashiers cannot check out until it is done."}
             </p>
           </div>
+          {!showBlock && (
+            <button type="button" aria-label="Close" onClick={() => setTonightOpen(false)} className="shrink-0 rounded-full p-1.5 text-slate-500 hover:bg-slate-100">
+              <X className="h-4 w-4" />
+            </button>
+          )}
         </div>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-2">
@@ -204,7 +246,7 @@ export function DayCloseGate() {
             />
           </div>
           <Button type="submit" className="w-full" disabled={closeMutation.isPending}>
-            {closeMutation.isPending ? "Submitting..." : "Submit Day-Close & Unlock"}
+            {closeMutation.isPending ? "Submitting..." : showBlock ? "Submit Day-Close & Unlock" : "Submit tonight's cash audit"}
           </Button>
         </form>
       </div>

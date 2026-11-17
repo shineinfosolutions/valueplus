@@ -666,9 +666,39 @@ export default function StaffAttendancePage() {
                               )}
                             </div>
                           ) : isInProgress ? (
-                            <span className="text-blue-600 font-bold flex items-center gap-1">
-                              <span className="w-1.5 h-1.5 rounded-full bg-blue-500 animate-ping" /> In Progress
-                            </span>
+                            <div className="space-y-1">
+                              <span className="text-blue-600 font-bold flex items-center gap-1">
+                                <span className="w-1.5 h-1.5 rounded-full bg-blue-500 animate-ping" /> In Progress
+                              </span>
+                              {/* A cashier cannot check out before the day's audits; the Admin can allow it (emergency). */}
+                              {String(rec.staffRole || "").toLowerCase() === "cashier" && (userRole === "admin" || userRole === "superadmin") && (
+                                rec.auditCheckoutOverride?.by ? (
+                                  <span className="block text-[10px] text-emerald-700">Checkout allowed by {rec.auditCheckoutOverride.by}</span>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    className="text-[10px] font-bold text-[#30539C] underline"
+                                    onClick={async () => {
+                                      const reason = await appPrompt(`Allow ${rec.staffName} to check out without today's audits? Write the reason:`);
+                                      if (!reason || reason.trim().length < 3) return;
+                                      const json = await (
+                                        await fetch("/api/staff/attendance", {
+                                          method: "POST",
+                                          headers: { "Content-Type": "application/json" },
+                                          body: JSON.stringify({ action: "allow_checkout", staffName: rec.staffName, date: rec.date, reason: reason.trim() }),
+                                        })
+                                      ).json();
+                                      if (json.success) {
+                                        toast.success(json.message);
+                                        queryClient.invalidateQueries({ queryKey: ["attendance"] });
+                                      } else toast.error(json.error || "Could not allow the checkout");
+                                    }}
+                                  >
+                                    Allow checkout without audits
+                                  </button>
+                                )
+                              )}
+                            </div>
                           ) : (
                             <span className="text-slate-400">--</span>
                           )}
