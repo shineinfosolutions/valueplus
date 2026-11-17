@@ -143,6 +143,8 @@ export async function GET(req: Request) {
             date: pur.billDate || (pur.createdAt ? istDateOf(pur.createdAt) : "2026-08-24"),
             type: pur.type === "debit-note" ? "PURCHASE_RETURN" : "PURCHASE_INWARD",
             refNo: pur.billNo || "BILL",
+            // The purchase entry's id, so the ledger can open that bill.
+            docId: pur._id ? String(pur._id) : "",
             party: pur.supplierName || "Authorized Supplier",
             qtyIn: pur.type === "debit-note" ? 0 : qty,
             qtyOut: pur.type === "debit-note" ? qty : 0,

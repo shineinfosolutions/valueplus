@@ -4,14 +4,14 @@ import * as XLSX from "xlsx";
  * Brand price-list sheets (e.g. "LG Price List_Oct 26.xlsx") carry one tab per
  * product family. Each tab has a header row with a "Sap code" column, one or two
  * "Model" columns, a "New V+NLC" column and a "New VSP" column. This reads every
- * tab and matches its rows to catalog products so that two prices are updated:
+ * tab and matches its rows to catalog products so that the VSP is updated:
  *
- *   New V+NLC → the product's purchase price (its cost)
  *   New VSP   → the product's VSP
+ *   New V+NLC → read and shown, but NOT applied: the purchase price changes only
+ *               through a purchase entry (owner's decision, 2026-11-17)
  *
- * A tab may carry only one of the two ("LG Panel 2025" has no VSP); then only
- * that price is updated. MRP, DP, Store Landing and every other field are left
- * alone.
+ * A tab with no VSP column ("LG Panel 2025") updates nothing. MRP, DP, Store
+ * Landing and every other field are left alone.
  *
  * The sheet's Sap code (VP0009918) is the brand's own number and does not match
  * the catalog's generated VP code (VP-DWXD9S7054), so a product is recognised by
@@ -124,7 +124,7 @@ export function parseVspWorkbook(data: Buffer | ArrayBuffer | Uint8Array): { row
       continue;
     }
     if (vspIndex < 0) {
-      notes.push({ sheet, message: `Sheet "${sheet}" has no "New VSP" column, so only purchase prices are taken from it.` });
+      notes.push({ sheet, message: `Sheet "${sheet}" has no "New VSP" column, so nothing is updated from it (the purchase price changes only through a purchase entry).` });
     } else if (costIndex < 0) {
       notes.push({ sheet, message: `Sheet "${sheet}" has no "New V+NLC" column, so only VSPs are taken from it.` });
     }
@@ -300,7 +300,8 @@ export function matchVspRows(rows: VspSheetRow[], items: any[]): VspMatchResult 
 
       const oldCost = Number(item.purchasePrice) || 0;
       const oldVsp = Number(item.vsp) || 0;
-      const newCost = row.cost !== null && !samePrice(oldCost, row.cost) ? row.cost : null;
+      // The sheet never changes the purchase price (see the top of this file).
+      const newCost: number | null = null;
       const newVsp = row.vsp !== null && !samePrice(oldVsp, row.vsp) ? row.vsp : null;
 
       if (newCost === null && newVsp === null) {

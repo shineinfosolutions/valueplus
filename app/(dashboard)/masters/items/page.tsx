@@ -2158,7 +2158,26 @@ function ItemsPageContent() {
                                 {isOpening ? "Before recorded movements" : formatDate(t.date)}
                               </p>
                             </div>
-                            <Badge variant="outline" className="font-mono text-xs text-[#3F63AD] border-[#3F63AD]/20 bg-[#3F63AD]/5 shrink-0">{t.refNo}</Badge>
+                            {(() => {
+                              // A sale opens its invoice; a purchase (or purchase return) opens that purchase bill. New tab, so the ledger stays open.
+                              const href = isSale && t.refNo
+                                ? `/invoice?billid=${encodeURIComponent(t.refNo)}`
+                                : isPurchase && t.docId
+                                ? `/purchase/entries?view=${encodeURIComponent(t.docId)}`
+                                : "";
+                              const badge = (
+                                <Badge variant="outline" className={cn("font-mono text-xs text-[#3F63AD] border-[#3F63AD]/20 bg-[#3F63AD]/5 shrink-0", href && "cursor-pointer underline-offset-2 hover:underline hover:bg-[#3F63AD]/10")}>
+                                  {t.refNo}
+                                </Badge>
+                              );
+                              return href ? (
+                                <a href={href} target="_blank" rel="noopener noreferrer" title="Open bill" className="shrink-0">
+                                  {badge}
+                                </a>
+                              ) : (
+                                badge
+                              );
+                            })()}
                           </div>
                           <div className="flex justify-between items-center bg-slate-50 p-2 rounded text-sm gap-2 flex-wrap">
                             <span className="text-slate-600">

@@ -98,6 +98,29 @@ function PurchaseEntriesContent() {
   // own letterhead — cleared alongside importedItems for the same reason.
   const [importedSupplier, setImportedSupplier] = useState<{ name?: string; phone?: string; gstin?: string } | null>(null);
 
+  // ?view=<entry id> (from the product ledger): open that bill's View / Print once the list has loaded. A purchase
+  // return (debit note) is not in the main list, so it is looked up among the debit notes.
+  const viewParam = searchParams?.get("view") || "";
+  const [viewOpened, setViewOpened] = useState(false);
+  useEffect(() => {
+    if (!viewParam || viewOpened || loading) return;
+    const found = (entries as any[]).find((e: any) => String(e._id || e.id) === viewParam);
+    if (found) {
+      setViewOpened(true);
+      setBillToPrint(found);
+      return;
+    }
+    setViewOpened(true);
+    fetch("/api/purchase-entries?type=debit-note")
+      .then((r) => r.json())
+      .then((j) => {
+        const note = (j?.data || []).find((e: any) => String(e._id || e.id) === viewParam);
+        if (note) setBillToPrint(note);
+        else toast.error("That purchase bill was not found.");
+      })
+      .catch(() => toast.error("Could not open that purchase bill."));
+  }, [viewParam, viewOpened, loading, entries]);
+
   useEffect(() => {
     if (actionParam === "create" || newParam === "true" || actionParam === "new") {
       setIsFormOpen(true);

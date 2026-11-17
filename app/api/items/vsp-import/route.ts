@@ -102,7 +102,7 @@ export async function POST(req: Request) {
           action: "item.price.import",
           entityType: "Item",
           entityRef: file.name,
-          reason: `Purchase price / VSP updated from sheet "${file.name}" for ${applied} products`,
+          reason: `VSP updated from sheet "${file.name}" for ${applied} products`,
           performedBy: actor.name,
           performedByUserId: actor.id,
           performedByRole: actor.role,

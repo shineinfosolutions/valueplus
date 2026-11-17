@@ -12,7 +12,7 @@ import { formatCurrency } from "@/lib/utils";
 /**
  * Upload a brand price list (one tab per product family, each with a "Model",
  * a "New V+NLC" and a "New VSP" column) and update the products it names:
- * New V+NLC becomes the purchase price and New VSP the VSP.
+ * New VSP becomes the VSP. New V+NLC is not applied: the purchase price changes only through a purchase entry.
  *
  * Two steps on purpose: the sheet is read first and the changes are listed —
  * old price beside new — and nothing is saved until "Update prices" is pressed.
@@ -144,8 +144,8 @@ export function VspSheetImportModal({
             <FileSpreadsheet className="w-5 h-5 text-[#76C043]" /> Update Prices from Sheet
           </DialogTitle>
           <DialogDescription className="text-xs text-slate-300 mt-1">
-            Upload the brand price list. Products are matched by model number. New V+NLC becomes the purchase
-            price and New VSP the VSP; nothing else is changed.
+            Upload the brand price list. Products are matched by model number. New VSP becomes the VSP; the
+            purchase price is not changed (it changes only through a purchase entry).
           </DialogDescription>
         </div>
 
@@ -170,7 +170,7 @@ export function VspSheetImportModal({
                 {previewMutation.isPending ? "Reading the sheet..." : "Choose the price list Excel sheet"}
               </p>
               <p className="text-xs text-slate-400 mt-1">
-                Each tab needs a "Model", "Product" or "Material Description" column and a "New V+NLC" and/or "New VSP" column. Nothing is saved until you
+                Each tab needs a "Model", "Product" or "Material Description" column and a "New VSP" column. Nothing is saved until you
                 confirm.
               </p>
             </button>
@@ -201,8 +201,8 @@ export function VspSheetImportModal({
               {report.applied && (
                 <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs font-semibold text-emerald-800">
                   <CheckCircle2 className="w-4 h-4 shrink-0" />
-                  Prices updated for {report.appliedCount} product{report.appliedCount === 1 ? "" : "s"}. MRP, selling
-                  price and floor price were not changed. Past bills keep the cost they were sold at.
+                  VSP updated for {report.appliedCount} product{report.appliedCount === 1 ? "" : "s"}. Purchase price, MRP,
+                  selling price and floor price were not changed; the purchase price changes only through a purchase entry.
                 </div>
               )}
 
@@ -222,7 +222,6 @@ export function VspSheetImportModal({
                         <tr>
                           <th className="p-2.5">Product</th>
                           <th className="p-2.5">Sheet</th>
-                          <th className="p-2.5 text-right">Purchase price (V+NLC)</th>
                           <th className="p-2.5 text-right">VSP</th>
                         </tr>
                       </thead>
@@ -234,9 +233,6 @@ export function VspSheetImportModal({
                               <p className="text-[10px] font-mono text-slate-400">{u.code}</p>
                             </td>
                             <td className="p-2.5 text-slate-500">{u.sheet}</td>
-                            <td className="p-2.5 text-right">
-                              <PriceChange oldValue={u.oldCost} newValue={u.newCost} />
-                            </td>
                             <td className="p-2.5 text-right">
                               <PriceChange oldValue={u.oldVsp} newValue={u.newVsp} />
                             </td>
