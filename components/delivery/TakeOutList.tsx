@@ -71,7 +71,7 @@ export function TakeOutList({
         <Button size="sm" variant="outline" onClick={() => refetch()}>Refresh</Button>
       </div>
       {!q && tab === "todo" && <p className="text-xs text-slate-500 mb-2">Bills of the last 14 days. Search a bill number to find an older one.</p>}
-      {tab === "handover" && <p className="text-xs text-slate-500 mb-2">Billed as Immediate Handover. Scan each product's serial barcode and take its photos; the bill is then marked Delivered.</p>}
+      {tab === "handover" && <p className="text-xs text-slate-500 mb-2">Billed as Immediate Handover (every salesman's bills). Scan and photograph the products the customer takes now and hand them over; the rest can be handed over later. The bill is marked Delivered when every product is handed over.</p>}
 
       {isLoading ? (
         <p className="text-sm text-slate-500">Loading...</p>
@@ -85,7 +85,7 @@ export function TakeOutList({
                 <p className="text-sm font-black text-slate-800">
                   {r.invoiceNumber} <span className="font-semibold text-slate-500">· {formatDate(r.date)}</span>
                 </p>
-                <p className="text-xs text-slate-600">{r.customerName}{r.customerPhone ? ` · ${r.customerPhone}` : ""}{canView && r.salesExecutive ? ` · ${r.salesExecutive}` : ""}</p>
+                <p className="text-xs text-slate-600">{r.customerName}{r.customerPhone ? ` · ${r.customerPhone}` : ""}{(canView || tab === "handover") && r.salesExecutive ? ` · ${r.salesExecutive}` : ""}</p>
                 <p className="text-[11px] text-slate-500 truncate">{r.products.map((p: any) => `${p.itemName} x${p.quantity}`).join(", ")}</p>
                 {tab === "done" && r.storeExit && (
                   <p className="text-[11px] font-bold text-emerald-700">
@@ -102,7 +102,13 @@ export function TakeOutList({
               <div className="flex items-center gap-2">
                 {tab !== "done" ? (
                   <>
-                    {r.storeExit?.lines?.length > 0 && <Badge variant="outline" className="text-[10px]">{r.storeExit.lines.length} of {r.products.length} checked</Badge>}
+                    {tab === "handover" && r.storeExit?.lines?.some((l: any) => l.handedOverAt) ? (
+                      <Badge variant="outline" className="text-[10px] border-amber-300 bg-amber-50 text-amber-800">
+                        Part handed over ({r.storeExit.lines.filter((l: any) => l.handedOverAt).length} of {r.products.length})
+                      </Badge>
+                    ) : (
+                      r.storeExit?.lines?.length > 0 && <Badge variant="outline" className="text-[10px]">{r.storeExit.lines.length} of {r.products.length} checked</Badge>
+                    )}
                     <Button size="sm" onClick={() => setBill(r)}>{tab === "handover" ? "Scan & hand over" : "Take out"}</Button>
                     {onSkipScan && tab === "todo" && (
                       <Button size="sm" variant="ghost" className="text-xs text-slate-500" onClick={() => onSkipScan(r)} title="Send for delivery without the scan (needs a reason)">

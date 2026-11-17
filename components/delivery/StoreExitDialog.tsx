@@ -22,13 +22,18 @@ export interface StoreExitBill {
   /** "pending_handover" for an Immediate Handover bill: finishing it marks it Delivered at the counter. */
   deliveryStatus?: string;
   products: { lineIndex: number; itemName: string; quantity: number; serialNumber: string }[];
-  storeExit: null | { lines: { lineIndex: number; serial: string; serialMatched: boolean }[] };
+  storeExit: null | {
+    lines: { lineIndex: number; serial: string; serialMatched: boolean; handedOverAt?: string | null; handedOverBy?: string }[];
+  };
 }
 
 /**
  * Taking a bill's goods out of the store. Every product: scan its serial barcode (its photo is the first photo), then
  * take the front, back and side photos. When all products are done: the customer takes them himself, or they go for
  * delivery (driver + vehicle; the customer gets the same OTP message as from the Order Dispatch screen).
+ *
+ * An Immediate Handover bill can be handed over in parts: only the products the customer takes now are checked and
+ * handed over; the rest stay on the handover list until they are handed over later.
  */
 export function StoreExitDialog({
   bill,
@@ -82,6 +87,16 @@ export function StoreExitDialog({
   }, [billNo]);
 
   const active = bill?.products.find((p) => p.lineIndex === activeLine) || null;
+  // Immediate Handover in parts: products already handed over earlier (who, when), and the checked ones not yet given.
+  const handedLines = useMemo(() => {
+    const m: Record<number, { at: string | null; by: string }> = {};
+    for (const l of bill?.storeExit?.lines || []) if (l.handedOverAt) m[l.lineIndex] = { at: l.handedOverAt || null, by: l.handedOverBy || "" };
+    return m;
+  }, [bill]);
+  const readyNow = (bill?.products || []).filter((p) => doneLines[p.lineIndex] !== undefined && !handedLines[p.lineIndex]);
+  const handedCount = (bill?.products || []).filter((p) => handedLines[p.lineIndex]).length;
+  const totalCount = bill?.products.length || 0;
+  const completesBill = readyNow.length > 0 && readyNow.length + handedCount === totalCount;
   const allDone = !!bill && bill.products.length > 0 && bill.products.every((p) => doneLines[p.lineIndex] !== undefined);
   const photoUrls = useMemo(() => [scan?.photo, ...shots].filter(Boolean).map((f) => URL.createObjectURL(f as File)), [scan, shots]);
 
@@ -168,7 +183,12 @@ export function StoreExitDialog({
         return;
       }
       if (mode === "handover") {
-        toast.success(`✅ ${bill.invoiceNumber} handed over and marked Delivered.`);
+        const left = Number(res.data?.remaining) || 0;
+        if (left > 0) {
+          toast.success(`✅ ${res.data?.handedNow || readyNow.length} product(s) handed over. ${left} still to hand over; the bill stays on the Immediate Handover list.`);
+        } else {
+          toast.success(`✅ ${bill.invoiceNumber} handed over and marked Delivered.`);
+        }
       } else if (mode === "self") {
         toast.success("✅ Marked as taken by the customer in person.");
       } else {
@@ -207,14 +227,21 @@ export function StoreExitDialog({
               {bill.products.map((p) => {
                 const done = doneLines[p.lineIndex] !== undefined;
                 const isActive = activeLine === p.lineIndex;
+                const handed = handedLines[p.lineIndex];
                 return (
                   <div key={p.lineIndex} className={`rounded-xl border p-3 ${done ? "border-emerald-300 bg-emerald-50/60" : isActive ? "border-sky-300 bg-sky-50/60" : "border-slate-200 bg-white"}`}>
                     <div className="flex items-center justify-between gap-2">
                       <div className="min-w-0">
                         <p className="text-sm font-bold text-slate-800 truncate">{p.itemName} <span className="text-slate-500 font-semibold">x{p.quantity}</span></p>
-                        {done && <p className="text-[11px] font-bold text-emerald-700 break-all">✓ Checked · <span className="font-mono">{doneLines[p.lineIndex]}</span></p>}
+                        {handed ? (
+                          <p className="text-[11px] font-bold text-emerald-800 break-all">
+                            ✅ Handed over{handed.at ? ` on ${new Date(handed.at).toLocaleDateString("en-IN")}` : ""}{handed.by ? ` by ${handed.by}` : ""} · <span className="font-mono">{doneLines[p.lineIndex]}</span>
+                          </p>
+                        ) : (
+                          done && <p className="text-[11px] font-bold text-emerald-700 break-all">✓ Checked · <span className="font-mono">{doneLines[p.lineIndex]}</span></p>
+                        )}
                       </div>
-                      {!isActive && (
+                      {!isActive && !handed && (
                         <Button size="sm" variant={done ? "outline" : "default"} disabled={!!activeLine || saving} onClick={() => startLine(p.lineIndex)}>
                           {done ? "Redo" : "Check"}
                         </Button>
@@ -257,11 +284,21 @@ export function StoreExitDialog({
             {isHandover && (
               <div className="space-y-2 border-t pt-3">
                 <p className="text-xs font-black text-slate-800">
-                  3. Hand the goods to {bill.customerName || "the customer"} {!allDone && <span className="font-normal text-slate-500">(check every product first)</span>}
+                  3. Hand the goods to {bill.customerName || "the customer"}{" "}
+                  {readyNow.length === 0 && <span className="font-normal text-slate-500">(check the products the customer is taking now)</span>}
                 </p>
-                <p className="text-[11px] text-slate-500">Billed as Immediate Handover. Once every product is scanned and photographed, the bill is marked Delivered.</p>
-                <Button className="w-full bg-emerald-600 hover:bg-emerald-700" disabled={!allDone || finishing} onClick={finish}>
-                  {finishing ? "Saving..." : "✅ Handed over - mark Delivered"}
+                <p className="text-[11px] text-slate-500">
+                  Billed as Immediate Handover. Check only the products the customer takes now; the rest can be handed over later.
+                  {handedCount > 0 ? ` Already handed over: ${handedCount} of ${totalCount}.` : ""}
+                </p>
+                <Button className="w-full bg-emerald-600 hover:bg-emerald-700" disabled={readyNow.length === 0 || finishing} onClick={finish}>
+                  {finishing
+                    ? "Saving..."
+                    : readyNow.length === 0
+                    ? "✅ Hand over"
+                    : completesBill
+                    ? `✅ Hand over ${readyNow.length} product${readyNow.length === 1 ? "" : "s"} - mark Delivered`
+                    : `✅ Hand over these ${readyNow.length} product${readyNow.length === 1 ? "" : "s"} (${totalCount - handedCount - readyNow.length} later)`}
                 </Button>
               </div>
             )}

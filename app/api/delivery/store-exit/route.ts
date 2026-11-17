@@ -17,10 +17,14 @@ export const dynamic = "force-dynamic";
  * Then the bill is finished one of two ways: the customer takes it himself (name + phone, the bill becomes Delivered),
  * or it goes for delivery (driver + vehicle: same OTP and message as the Order Dispatch screen, status Out For Delivery).
  *
- * A third way is the immediate handover: a bill billed as "Immediate Handover" waits as `pending_handover` until every
- * product is scanned and photographed here, then becomes Delivered (mode "handover", no name / phone / OTP needed).
+ * A third way is the immediate handover: a bill billed as "Immediate Handover" waits as `pending_handover`; the products
+ * are scanned and photographed here and handed over (mode "handover", no name / phone / OTP needed). The customer may
+ * take only some of them now: the checked products are handed over (`handedOverAt` / `handedOverBy` on their line) and
+ * the bill stays on the handover list until the rest are handed over too; then it becomes Delivered. Any salesman may
+ * work on an Immediate Handover bill, not only the one who made it (owner, 2026-11-17).
  *
- *   GET  ?list=todo|handover|done[&q=][&days=]   bills to take out / to hand over / already done (a salesman sees only his own)
+ *   GET  ?list=todo|handover|done[&q=][&days=]   bills to take out / to hand over / already done (a salesman sees only
+ *                                                his own, except on the handover list, where he sees every bill)
  *   GET  ?serial=                       the open bills that carry this scanned serial (the Scan quick action)
  *   GET  ?invoiceNumber=&line=&n=       one photo (Admin / Manager)
  *   POST multipart (invoiceNumber, lineIndex, serial, file x4)   saves one product's check
@@ -45,6 +49,14 @@ function productLines(invoice: any): { lineIndex: number; line: any }[] {
   return (invoice.items || [])
     .map((line: any, lineIndex: number) => ({ lineIndex, line }))
     .filter(({ line }: any) => String(line?.itemName || "").trim() && (Number(line?.quantity) || 0) > 0);
+}
+
+/** An Immediate Handover bill: any salesman may scan and hand it over. */
+const isHandoverBill = (invoice: any) => invoice?.deliveryStatus === "pending_handover";
+
+/** May this person work on this bill? A salesman: his own bills, and every Immediate Handover bill. */
+function mayWorkOn(invoice: any, actor: { name: string; role: string }): boolean {
+  return !OWN_BILLS_ONLY.includes(actor.role) || isHandoverBill(invoice) || isMine(invoice, actor.name);
 }
 
 function isMine(invoice: any, name: string): boolean {
@@ -74,6 +86,8 @@ function metaOf(invoice: any) {
       photoCount: (l.photoKeys || []).length,
       by: l.by,
       at: l.at,
+      handedOverAt: l.handedOverAt || null,
+      handedOverBy: l.handedOverBy || "",
     })),
   };
 }
@@ -127,8 +141,8 @@ async function findBySerial(scanned: string, actor: { name: string; role: string
     .limit(1000)
     .lean();
   const hits = open.filter((r) => lineOf(r) !== undefined);
-  const notMine = OWN_BILLS_ONLY.includes(actor.role) ? hits.filter((r) => !isMine(r, actor.name)) : [];
-  const usable = OWN_BILLS_ONLY.includes(actor.role) ? hits.filter((r) => isMine(r, actor.name)) : hits;
+  const notMine = hits.filter((r) => !mayWorkOn(r, actor));
+  const usable = hits.filter((r) => mayWorkOn(r, actor));
   if (usable.length > 0) {
     return NextResponse.json({ success: true, data: usable.map((r) => ({ ...rowOf(r), matchedLine: lineOf(r) })) });
   }
@@ -218,7 +232,8 @@ export async function GET(req: Request) {
       .sort({ date: -1, createdAt: -1 })
       .limit(150)
       .lean();
-    const mine = OWN_BILLS_ONLY.includes(actor.role) ? rows.filter((r) => isMine(r, actor.name)) : rows;
+    // The handover list shows every salesman all the bills waiting for their handover; the others, his own only.
+    const mine = which === "handover" ? rows : rows.filter((r) => mayWorkOn(r, actor));
     const data = mine.map(rowOf);
     return NextResponse.json({ success: true, data, canViewPhotos: VIEW_ROLES.includes(actor.role), today: todayIST() });
   } catch (error: any) {
@@ -258,12 +273,15 @@ export async function POST(req: Request) {
     const invoice: any = await Invoice.findOne({ invoiceNumber });
     if (!invoice) return NextResponse.json({ success: false, error: "Bill not found." }, { status: 404 });
     if (invoice.status === "cancelled") return NextResponse.json({ success: false, error: "This bill is cancelled." }, { status: 409 });
-    if (OWN_BILLS_ONLY.includes(actor.role) && !isMine(invoice, actor.name)) {
+    if (!mayWorkOn(invoice, actor)) {
       return NextResponse.json({ success: false, error: "This bill was not made under your name." }, { status: 403 });
     }
     if (invoice.storeExit?.completedAt) return NextResponse.json({ success: false, error: "This bill is already taken out of the store." }, { status: 409 });
     const target = productLines(invoice).find((p) => p.lineIndex === lineIndex);
     if (!target) return NextResponse.json({ success: false, error: "That product is not on this bill." }, { status: 400 });
+    if ((invoice.storeExit?.lines || []).some((l: any) => l.lineIndex === lineIndex && l.handedOverAt)) {
+      return NextResponse.json({ success: false, error: `"${target.line.itemName}" is already handed over.` }, { status: 409 });
+    }
 
     // The scanned serial must be one sold on this product's line (when the line records serial numbers).
     const check = checkSerialOnBill(serial, [target.line]);
@@ -309,10 +327,14 @@ async function finish(req: Request, actor: { id: string; name: string; role: str
   const invoice: any = await Invoice.findOne({ invoiceNumber });
   if (!invoice) return NextResponse.json({ success: false, error: "Bill not found." }, { status: 404 });
   if (invoice.status === "cancelled") return NextResponse.json({ success: false, error: "This bill is cancelled." }, { status: 409 });
-  if (OWN_BILLS_ONLY.includes(actor.role) && !isMine(invoice, actor.name)) {
+  if (!mayWorkOn(invoice, actor)) {
     return NextResponse.json({ success: false, error: "This bill was not made under your name." }, { status: 403 });
   }
   if (invoice.storeExit?.completedAt) return NextResponse.json({ success: false, error: "This bill is already taken out of the store." }, { status: 409 });
+
+  // Immediate handover, in one go or in parts: the products checked now are handed over; the bill is Delivered once
+  // every product has been handed over.
+  if (mode === "handover") return await handOver(invoice, actor);
 
   const done = new Set((invoice.storeExit?.lines || []).map((l: any) => l.lineIndex));
   const missing = productLines(invoice).filter((p) => !done.has(p.lineIndex));
@@ -325,27 +347,7 @@ async function finish(req: Request, actor: { id: string; name: string; role: str
   const record: Record<string, any> = { "storeExit.mode": mode, "storeExit.completedBy": actor.name, "storeExit.completedAt": now };
   let data: any = {};
 
-  if (mode === "handover") {
-    // The immediate handover at the counter: the customer on the bill takes the goods now, so no name / phone form.
-    if (invoice.deliveryStatus !== "pending_handover") {
-      return NextResponse.json({ success: false, error: "This bill was not billed as an Immediate Handover. Choose how the goods leave the store." }, { status: 400 });
-    }
-    Object.assign(record, {
-      "storeExit.takenByName": invoice.customerName || "",
-      "storeExit.takenByPhone": String(invoice.customerPhone || "").replace(/\D/g, "").slice(-10),
-      deliveryStatus: "delivered",
-      receivedBySelf: true,
-      receivedBySelfBy: actor.name,
-    });
-    if (!invoice.deliveredAt) record.deliveredAt = now;
-    await Invoice.updateOne({ _id: invoice._id }, { $set: record });
-    if (challan) {
-      challan.status = "delivered";
-      if (!challan.deliveredAt) challan.deliveredAt = now;
-      await challan.save();
-    }
-    data = { invoiceNumber, deliveryStatus: "delivered", receivedBySelf: true, handover: true };
-  } else if (mode === "self") {
+  if (mode === "self") {
     const takenByName = String(body.takenByName || "").trim();
     const takenByPhone = String(body.takenByPhone || "").replace(/\D/g, "").slice(-10);
     if (!takenByName) return NextResponse.json({ success: false, error: "Write the name of the person taking the goods." }, { status: 400 });
@@ -378,18 +380,13 @@ async function finish(req: Request, actor: { id: string; name: string; role: str
   }
 
   await AuditLog.create({
-    action: mode === "handover" ? "store.handover" : "store.exit",
+    action: "store.exit",
     entityType: "Invoice",
     entityRef: invoiceNumber,
     entityId: String(invoice._id),
     partyName: invoice.customerName || "",
     amount: Number(invoice.total) || 0,
-    reason:
-      mode === "handover"
-        ? "Immediate handover at the counter (scanned and photographed)"
-        : mode === "self"
-          ? "Taken out of the store by the customer in person"
-          : "Taken out of the store for delivery",
+    reason: mode === "self" ? "Taken out of the store by the customer in person" : "Taken out of the store for delivery",
     performedBy: actor.name,
     performedByUserId: actor.id,
     performedByRole: actor.role,
@@ -398,4 +395,73 @@ async function finish(req: Request, actor: { id: string; name: string; role: str
   }).catch(() => {});
 
   return NextResponse.json({ success: true, mode, data });
+}
+
+/**
+ * Immediate handover of the products checked (scan + photos) and not yet handed over. When that leaves nothing on the
+ * bill to hand over, the bill becomes Delivered, as the one-go handover always did; otherwise it stays on the handover
+ * list with the rest still to give.
+ */
+async function handOver(invoice: any, actor: { id: string; name: string; role: string }) {
+  const invoiceNumber = invoice.invoiceNumber;
+  if (invoice.deliveryStatus !== "pending_handover") {
+    return NextResponse.json({ success: false, error: "This bill was not billed as an Immediate Handover. Choose how the goods leave the store." }, { status: 400 });
+  }
+  const now = new Date();
+  const products = productLines(invoice);
+  const lines: any[] = (invoice.storeExit?.lines || []).map((l: any) => ({ ...l }));
+  const handingNow = lines.filter((l) => !l.handedOverAt && products.some((p) => p.lineIndex === l.lineIndex));
+  if (handingNow.length === 0) {
+    return NextResponse.json({ success: false, error: "Scan and photograph the products the customer is taking first." }, { status: 400 });
+  }
+  for (const l of handingNow) {
+    l.handedOverAt = now;
+    l.handedOverBy = actor.name;
+  }
+  const handed = new Set(lines.filter((l) => l.handedOverAt).map((l) => l.lineIndex));
+  const remaining = products.filter((p) => !handed.has(p.lineIndex));
+
+  const record: Record<string, any> = { "storeExit.lines": lines };
+  let data: any;
+  if (remaining.length === 0) {
+    Object.assign(record, {
+      "storeExit.mode": "handover",
+      "storeExit.completedBy": actor.name,
+      "storeExit.completedAt": now,
+      "storeExit.takenByName": invoice.customerName || "",
+      "storeExit.takenByPhone": String(invoice.customerPhone || "").replace(/\D/g, "").slice(-10),
+      deliveryStatus: "delivered",
+      receivedBySelf: true,
+      receivedBySelfBy: actor.name,
+    });
+    if (!invoice.deliveredAt) record.deliveredAt = now;
+    await Invoice.updateOne({ _id: invoice._id }, { $set: record });
+    const challan: any = await DeliveryChallan.findOne({ invoiceNumber });
+    if (challan) {
+      challan.status = "delivered";
+      if (!challan.deliveredAt) challan.deliveredAt = now;
+      await challan.save();
+    }
+    data = { invoiceNumber, deliveryStatus: "delivered", receivedBySelf: true, handover: true, handedNow: handingNow.length, remaining: 0 };
+  } else {
+    await Invoice.updateOne({ _id: invoice._id }, { $set: record });
+    data = { invoiceNumber, deliveryStatus: "pending_handover", handover: true, handedNow: handingNow.length, remaining: remaining.length };
+  }
+
+  await AuditLog.create({
+    action: remaining.length === 0 ? "store.handover" : "store.handover.part",
+    entityType: "Invoice",
+    entityRef: invoiceNumber,
+    reason:
+      remaining.length === 0
+        ? `Immediate handover complete: ${handingNow.map((l) => l.itemName).join(", ")} handed over now`
+        : `Part handover: ${handingNow.map((l) => l.itemName).join(", ")} handed over; still to hand over: ${remaining.map((r) => r.line.itemName).join(", ")}`,
+    performedBy: actor.name,
+    performedByUserId: actor.id,
+    performedByRole: actor.role,
+    pinVerified: false,
+    metadata: { handedNow: handingNow.map((l) => ({ lineIndex: l.lineIndex, serial: l.serial })), remaining: remaining.map((r) => r.lineIndex) },
+  }).catch(() => {});
+
+  return NextResponse.json({ success: true, data });
 }
