@@ -842,3 +842,4 @@
 - **2026-11-17** — Immediate Handover can be done in parts; every salesman can see and do Immediate Handover bills (§41).
 - **2026-11-17** — Deployed to production at the owner's request (version aabfd916, 16:00 IST): Immediate Handover in parts, any salesman. Tests 29/29 before the deploy. Smoke test: /login 200, /dashboard 307, /api/items 401, /realtime 426, /api/delivery/store-exit?list=handover 401.
 - **2026-11-17** — Cash Available: Deposit in bank button by Cash with Admin; each cashier handover shows the cash by day (§41).
+- **2026-11-17** — Deployed to production at the owner's request (version 4f03b457, 16:07 IST): Deposit in bank button, cash by day on handovers. Tests 29/29. Smoke test: /login 200, /dashboard 307, /api/items 401, /realtime 426, /api/admin-cash 401, /api/cash-register 401.
