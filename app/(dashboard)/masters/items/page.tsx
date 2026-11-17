@@ -2,7 +2,6 @@
 
 import { MySalesOfProduct } from "@/components/masters/MySalesOfProduct";
 import { PriceAndIncentive } from "@/components/masters/PriceAndIncentive";
-import { CategoryBrandSearch } from "@/components/shared/CategoryBrandSearch";
 import { useState, useMemo, useEffect, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -912,18 +911,25 @@ function ItemsPageContent() {
               </SelectContent>
             </Select>
 
-            {/* Category / brand: type to search, pick one */}
-            <CategoryBrandSearch
-              className="w-[calc(50%-0.25rem)] sm:w-64"
-              categories={categoryNames}
-              brands={brandNames}
-              value={categoryFilter !== "all" ? { type: "category", name: categoryFilter } : brandFilter !== "all" ? { type: "brand", name: brandFilter } : null}
-              onChange={(c) => {
-                setCategoryFilter(c?.type === "category" ? c.name : "all");
-                setBrandFilter(c?.type === "brand" ? c.name : "all");
-                setPage(1);
-              }}
-            />
+            {/* Brand and product type (category): two lists, as on the Stock Report; both can be chosen together */}
+            <Select value={brandFilter} onValueChange={(v) => { setBrandFilter(v); setPage(1); }}>
+              <SelectTrigger className="w-[calc(50%-0.25rem)] sm:w-44 bg-white">
+                <SelectValue placeholder="All brands" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All brands</SelectItem>
+                {brandNames.map((b: string) => <SelectItem key={b} value={b}>{b}</SelectItem>)}
+              </SelectContent>
+            </Select>
+            <Select value={categoryFilter} onValueChange={(v) => { setCategoryFilter(v); setPage(1); }}>
+              <SelectTrigger className="w-[calc(50%-0.25rem)] sm:w-52 bg-white">
+                <SelectValue placeholder="All products" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All products</SelectItem>
+                {categoryNames.map((c: string) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
+              </SelectContent>
+            </Select>
 
             {/* Status Filter */}
             <Select value={statusFilter} onValueChange={(v) => { setStatusFilter(v); setPage(1); }}>

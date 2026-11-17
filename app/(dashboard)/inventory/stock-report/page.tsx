@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Search, Package, X } from "lucide-react";
 import { ExportMenu } from "@/components/shared/ExportMenu";
+import { ProductLedgerModal } from "@/components/ProductLedgerModal";
 
 const PAGE_SIZE = 100;
 type StockView = "all" | "in" | "low" | "out";
@@ -18,6 +19,8 @@ const stockOf = (it: any) => Number(it.currentStock) || 0;
 
 export default function StockReportPage() {
   const [brand, setBrand] = useState("all");
+  // The product whose purchase / sales history is open (click a row).
+  const [historyOf, setHistoryOf] = useState<any | null>(null);
   const [category, setCategory] = useState("all");
   const [view, setView] = useState<StockView>("all");
   const [search, setSearch] = useState("");
@@ -179,9 +182,14 @@ export default function StockReportPage() {
                   rows.slice(0, limit).map((i: any) => {
                     const s = stockOf(i);
                     return (
-                      <tr key={i._id} className="hover:bg-slate-50">
+                      <tr
+                        key={i._id}
+                        className="hover:bg-slate-50 cursor-pointer"
+                        onClick={() => setHistoryOf({ id: String(i._id), code: i.code, vpCode: i.vpCode, name: i.name })}
+                        title="Open this product's purchases and sales"
+                      >
                         <td className="p-3">
-                          <p className="font-bold text-slate-900">{i.name}</p>
+                          <p className="font-bold text-slate-900 underline decoration-dotted decoration-slate-300">{i.name}</p>
                           <span className="font-mono text-[10px] text-blue-600">VP: {i.vpCode || i.code || "—"}</span>
                         </td>
                         <td className="p-3 font-semibold text-slate-700">{i.brand || "—"}</td>
@@ -206,6 +214,7 @@ export default function StockReportPage() {
           )}
         </div>
       </div>
+      <ProductLedgerModal isOpen={!!historyOf} onClose={() => setHistoryOf(null)} productIdentifier={historyOf} />
     </PageShell>
   );
 }

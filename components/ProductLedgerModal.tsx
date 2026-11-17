@@ -16,6 +16,8 @@ import {
 import { formatCurrency, formatDate, cn } from "@/lib/utils";
 import { ExportMenu } from "@/components/shared/ExportMenu";
 import ValueplusInvoice from "@/app/invoice/page";
+import { PurchaseBillPrintModal } from "@/components/PurchaseBillPrintModal";
+import { OpeningDetailDialog } from "@/components/masters/OpeningDetailDialog";
 
 interface ProductLedgerModalProps {
   isOpen: boolean;
@@ -40,6 +42,24 @@ export function ProductLedgerModal({
   const [activeTab, setActiveTab] = useState("all");
   // A sale's invoice number opens that invoice.
   const [openInvoiceNo, setOpenInvoiceNo] = useState<string | null>(null);
+  // A purchase entry / return opened in the purchase bill view; the Opening row opened in its details.
+  const [purchaseBill, setPurchaseBill] = useState<any | null>(null);
+  const [openingRow, setOpeningRow] = useState<any | null>(null);
+  const openPurchaseBill = async (id: string) => {
+    if (!id) return;
+    try {
+      for (const url of ["/api/purchase-entries", "/api/purchase-entries?type=debit-note"]) {
+        const j = await (await fetch(url)).json();
+        const found = (j?.data || []).find((e: any) => String(e._id || e.id) === String(id));
+        if (found) {
+          setPurchaseBill(found);
+          return;
+        }
+      }
+    } catch {
+      /* not found: nothing opens */
+    }
+  };
   const { data: openInvoice, isLoading: invoiceLoading } = useQuery({
     queryKey: ["ledger-invoice", openInvoiceNo],
     enabled: !!openInvoiceNo,
@@ -317,6 +337,14 @@ export function ProductLedgerModal({
                                   <button type="button" onClick={() => setOpenInvoiceNo(t.refNo)} className="text-[#3F63AD] underline decoration-dotted hover:text-[#2E4F95]" title="Open this invoice">
                                     {t.refNo}
                                   </button>
+                                ) : (t.type === "PURCHASE_INWARD" || t.type === "PURCHASE_RETURN") && t.docId ? (
+                                  <button type="button" onClick={() => openPurchaseBill(t.docId)} className="text-[#3F63AD] underline decoration-dotted hover:text-[#2E4F95]" title="Open the purchase bill">
+                                    {t.refNo}
+                                  </button>
+                                ) : t.source === "opening" ? (
+                                  <button type="button" onClick={() => setOpeningRow(t)} className="text-[#3F63AD] underline decoration-dotted hover:text-[#2E4F95]" title="Open the opening stock details">
+                                    {t.refNo}
+                                  </button>
                                 ) : (
                                   t.refNo
                                 )}
@@ -438,7 +466,15 @@ export function ProductLedgerModal({
                         purchaseTransactions.map((p, idx) => (
                           <tr key={p.id || idx} className="hover:bg-slate-50">
                             <td className="px-3 py-2 font-mono text-[11px] text-slate-600 font-semibold whitespace-nowrap">{formatDate(p.date)}</td>
-                            <td className="px-3 py-2 font-mono font-bold text-blue-900 whitespace-nowrap">{p.refNo}</td>
+                            <td className="px-3 py-2 font-mono font-bold text-blue-900 whitespace-nowrap">
+                              {p.docId ? (
+                                <button type="button" onClick={() => openPurchaseBill(p.docId)} className="underline decoration-dotted hover:text-[#2E4F95]" title="Open the purchase bill">
+                                  {p.refNo}
+                                </button>
+                              ) : (
+                                p.refNo
+                              )}
+                            </td>
                             <td className="px-3 py-2 font-semibold text-slate-800 max-w-[180px] truncate">{p.party}</td>
                             <td className="px-3 py-2 text-center font-mono font-bold text-blue-700 whitespace-nowrap">+{p.qtyIn}</td>
                             <td className="px-3 py-2 text-right font-mono font-bold text-slate-900 whitespace-nowrap">{formatCurrency(p.rate)}</td>
@@ -512,6 +548,9 @@ export function ProductLedgerModal({
           </Button>
         </div>
       </DialogContent>
+
+      <PurchaseBillPrintModal isOpen={!!purchaseBill} onClose={() => setPurchaseBill(null)} billData={purchaseBill} />
+      <OpeningDetailDialog open={!!openingRow} onClose={() => setOpeningRow(null)} product={product} row={openingRow} detail={data?.openingDetail} />
 
       <Dialog open={!!openInvoiceNo} onOpenChange={(o) => { if (!o) setOpenInvoiceNo(null); }}>
         <DialogContent className="max-w-5xl max-h-[92vh] overflow-y-auto p-2">
