@@ -845,3 +845,4 @@
 - **2026-11-17** — Deployed to production at the owner's request (version 4f03b457, 16:07 IST): Deposit in bank button, cash by day on handovers. Tests 29/29. Smoke test: /login 200, /dashboard 307, /api/items 401, /realtime 426, /api/admin-cash 401, /api/cash-register 401.
 - **2026-11-17** — Main Showroom Cash Book & Ledger: MD Handover rows show the cash by day (§41).
 - **2026-11-17** — Cash by day: days now wrap inside the card (one chip per day), amounts in whole rupees, days under ₹1 left out (§41).
+- **2026-11-17** — Deployed to production at the owner's request (version 722e48f7, 16:30 IST): cash by day on Cash Book handover rows, layout fix. Tests 29/29. Smoke test: /login 200, /dashboard 307, /api/items 401, /realtime 426, /api/cash-register 401.
