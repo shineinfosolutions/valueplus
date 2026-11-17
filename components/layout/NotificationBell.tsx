@@ -82,6 +82,14 @@ export function NotificationBell() {
 
   // Pops up what is new since the last look. Skipped while the app is in the background (the phone shows
   // the push itself then); done the moment it comes back, as the old check-on-return did.
+  // The cashier's reminder ("Audits pending before checkout") opens tonight's cash audit form right where they are.
+  const isCashAuditLink = (link: any) => /cashAudit=tonight/.test(String(link || ""));
+  const follow = (link: any) => {
+    if (!link) return;
+    if (isCashAuditLink(link)) window.dispatchEvent(new Event("open-tonight-cash-audit"));
+    else router.push(link);
+  };
+
   const announce = useCallback((list: any[]) => {
     try {
       const newest = list[0]?.createdAt || null;
@@ -92,7 +100,9 @@ export function NotificationBell() {
           toast(n.title, {
             description: n.message,
             duration: 8000,
-            action: n.link ? { label: "Open", onClick: () => { markReadRef.current({ id: String(n._id) }); router.push(n.link); } } : undefined,
+            action: n.link
+              ? { label: isCashAuditLink(n.link) ? "Do cash audit" : "Open", onClick: () => { markReadRef.current({ id: String(n._id) }); follow(n.link); } }
+              : undefined,
           });
           if ("Notification" in window && window.Notification.permission === "granted") {
             try {
@@ -100,7 +110,7 @@ export function NotificationBell() {
               shown.onclick = () => {
                 window.focus();
                 markReadRef.current({ id: String(n._id) });
-                if (n.link) router.push(n.link);
+                follow(n.link);
               };
             } catch {
               /* some mobile browsers only allow notifications from a service worker */
@@ -188,7 +198,7 @@ export function NotificationBell() {
   const open = (n: any) => {
     if (!n.readAt) markRead({ id: n._id });
     setMenuOpen(false);
-    if (n.link) router.push(n.link);
+    follow(n.link);
   };
 
   const turnOnAlerts = async () => {

@@ -54,12 +54,13 @@ export const SECTION_LIVE_PATHS: Record<SummarySection, string[]> = {
 
 const ALL_SECTIONS = Object.keys(SECTION_ROLES) as SummarySection[];
 
-export function summarySectionsForRole(role: string): SummarySection[] {
+/** `cashierDuties`: a non-cashier who does the cashier's duties (lib/cashier-duty.ts) also gets the cashier's parts. */
+export function summarySectionsForRole(role: string, cashierDuties = false): SummarySection[] {
   const r = String(role || "").toLowerCase();
   if (!r) return [];
   return ALL_SECTIONS.filter((s) => {
     const roles = SECTION_ROLES[s];
-    return roles === "all" || roles.includes(r);
+    return roles === "all" || roles.includes(r) || (cashierDuties && roles.includes("cashier"));
   });
 }
 
@@ -68,9 +69,9 @@ export function roleHasSection(role: string, section: SummarySection): boolean {
 }
 
 /** `meta.live` for the summary query of this role: the union of its parts' paths, always with notifications. */
-export function summaryLivePaths(role: string): string[] {
+export function summaryLivePaths(role: string, cashierDuties = false): string[] {
   const paths = new Set<string>(["/api/notifications"]);
-  for (const s of summarySectionsForRole(role)) SECTION_LIVE_PATHS[s].forEach((p) => paths.add(p));
+  for (const s of summarySectionsForRole(role, cashierDuties)) SECTION_LIVE_PATHS[s].forEach((p) => paths.add(p));
   return Array.from(paths);
 }
 
@@ -111,9 +112,9 @@ const LEAD_FIELDS = ["_id", "customerName", "mobile", "interestedProduct", "assi
  * out even if it was somehow fetched; a part whose route failed is null (the screen then keeps what
  * it had, as it did when its own call failed).
  */
-export function shapeMeSummary(role: string, actorId: string, raw: RawSummaryParts): MeSummary {
+export function shapeMeSummary(role: string, actorId: string, raw: RawSummaryParts, cashierDuties = false): MeSummary {
   const out: MeSummary = { role: String(role || "").toLowerCase() };
-  for (const s of summarySectionsForRole(role)) {
+  for (const s of summarySectionsForRole(role, cashierDuties)) {
     const json = raw[s];
     switch (s) {
       case "notifications":

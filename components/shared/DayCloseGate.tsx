@@ -12,6 +12,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Lock, Moon, X } from "lucide-react";
 import { CASH_NOTE_VALUES, denominationTotal } from "@/lib/cashDenominations";
+import { hasCashierDuties } from "@/lib/cashier-duty";
 
 // Sales/billing + the cash register itself are genuinely blocked — no way
 // through — until the pending day is closed. Everything else (purchase,
@@ -40,7 +41,7 @@ export function DayCloseGate() {
   const lastToastedDate = useRef<string | null>(null);
 
   const userRole = ((session?.user as any)?.role || "").toLowerCase();
-  const isAuditRole = AUDIT_ROLES.includes(userRole);
+  const isAuditRole = AUDIT_ROLES.includes(userRole) || hasCashierDuties(userRole, (session?.user as any)?.designation);
 
   // Whether a count is pending comes with the shared "my status" query (GET /api/me/summary), which
   // refreshes when a day is closed (/api/day-close) — no call of its own on every page.

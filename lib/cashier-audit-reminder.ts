@@ -2,6 +2,7 @@ import { istToday } from "@/lib/ist";
 import connectToDatabase from "@/lib/db";
 import ScheduledRun from "@/models/ScheduledRun";
 import Attendance from "@/models/Attendance";
+import User from "@/models/User";
 import { notifyAssignee } from "@/lib/notify";
 import { CASHIER_ROLES, REMINDERS_FROM_MIN, REMINDER_EVERY_MIN, checkoutPending, isReminderSlot, istMinutes } from "@/lib/cashier-checkout";
 
@@ -25,11 +26,19 @@ export async function sendCashierAuditReminders(at: Date = new Date()) {
   const pending = await checkoutPending(day);
   if (pending.length === 0) return { sent: 0, reason: "all audits done" };
 
+  // Everyone with the cashier's duties: the cashier role, or "Cashier" in the designation (lib/cashier-duty.ts).
+  const dutyUsers: any[] = await User.find({
+    status: { $ne: "inactive" },
+    $or: [{ role: { $in: CASHIER_ROLES } }, { designation: { $regex: /cashier/i } }],
+  })
+    .select("name")
+    .lean();
+  const names = dutyUsers.map((u) => u.name).filter(Boolean);
   const atWork: any[] = await Attendance.find({
     date: day,
-    staffRole: { $in: CASHIER_ROLES },
+    $or: [{ staffRole: { $in: CASHIER_ROLES } }, { staffName: { $in: names } }],
     checkInTime: { $nin: [null, "", "--"] },
-    $or: [{ checkOutTime: { $exists: false } }, { checkOutTime: { $in: [null, "", "--"] } }],
+    $and: [{ $or: [{ checkOutTime: { $exists: false } }, { checkOutTime: { $in: [null, "", "--"] } }] }],
   })
     .select("staffName userId staffId")
     .lean();

@@ -4,6 +4,7 @@ import { useCallback } from "react";
 import { useSession } from "next-auth/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { summaryLivePaths, type MeSummary } from "@/lib/me-summary";
+import { hasCashierDuties } from "@/lib/cashier-duty";
 
 export const ME_SUMMARY_KEY = "me-summary";
 
@@ -19,6 +20,7 @@ export function useMeSummary() {
   const { data: session } = useSession();
   const userId = String((session?.user as any)?.id || "");
   const role = String((session?.user as any)?.role || "").toLowerCase();
+  const cashierDuties = hasCashierDuties(role, (session?.user as any)?.designation);
 
   return useQuery({
     queryKey: [ME_SUMMARY_KEY, userId],
@@ -29,7 +31,7 @@ export function useMeSummary() {
       if (!res.ok || !json?.success) throw new Error(json?.error || "Could not load");
       return json.data as MeSummary;
     },
-    meta: { live: summaryLivePaths(role) },
+    meta: { live: summaryLivePaths(role, cashierDuties) },
     // A failed check is simply tried again on the next change, as each component's own call was.
     retry: false,
   });

@@ -12,6 +12,7 @@ import { getShift } from "@/lib/shift-settings";
 import { closeAwayAtCheckout } from "@/lib/presence";
 import { readStaff } from "@/lib/repo/staff/shadow-read";
 import { CASHIER_ROLES, checkoutPending } from "@/lib/cashier-checkout";
+import { hasCashierDuties } from "@/lib/cashier-duty";
 import AuditLog from "@/models/AuditLog";
 
 // Helper: Get IST Date string (YYYY-MM-DD)
@@ -297,7 +298,9 @@ export async function POST(req: Request) {
       // A cashier checks out only after the day's cash audit and the Electronic and Mobile stock audits are done
       // (lib/cashier-checkout.ts), unless the Admin allowed this checkout.
       const outRole = String((record as any).staffRole || staffRole || "").toLowerCase();
-      if (CASHIER_ROLES.includes(outRole) && !(record as any).auditCheckoutOverride?.by) {
+      const outUser: any = await User.findOne({ name: staffName }).select("role designation").lean();
+      const cashierDuty = CASHIER_ROLES.includes(outRole) || hasCashierDuties(outUser?.role || outRole, outUser?.designation);
+      if (cashierDuty && !(record as any).auditCheckoutOverride?.by) {
         const pendingAudits = await checkoutPending(targetDate);
         if (pendingAudits.length > 0) {
           try {

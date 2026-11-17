@@ -35,6 +35,7 @@ import { useSession } from "next-auth/react";
 import { useBranch } from "@/context/BranchContext";
 import { ExportMenu } from "@/components/shared/ExportMenu";
 import { todayInIndia } from "@/lib/today";
+import { hasCashierDuties } from "@/lib/cashier-duty";
 import { ATTENDANCE_LIVE_PATHS } from "@/components/providers/RealtimeProvider";
 import { awaySummary, periodLine } from "@/lib/away-format";
 
@@ -98,6 +99,12 @@ export default function StaffAttendancePage() {
       return json.success && Array.isArray(json.data) ? json.data : [];
     },
   });
+
+  // People with the cashier's duties (role cashier, or "Cashier" in the designation): their checkout waits for the audits.
+  const cashierDutyNames = useMemo(
+    () => new Set((usersList as any[]).filter((u) => hasCashierDuties(u.role, u.designation)).map((u) => String(u.name))),
+    [usersList]
+  );
 
   // 2. Fetch Active Shift Configuration
   const { data: shiftConfig } = useQuery({
@@ -671,7 +678,7 @@ export default function StaffAttendancePage() {
                                 <span className="w-1.5 h-1.5 rounded-full bg-blue-500 animate-ping" /> In Progress
                               </span>
                               {/* A cashier cannot check out before the day's audits; the Admin can allow it (emergency). */}
-                              {String(rec.staffRole || "").toLowerCase() === "cashier" && (userRole === "admin" || userRole === "superadmin") && (
+                              {(String(rec.staffRole || "").toLowerCase() === "cashier" || cashierDutyNames.has(String(rec.staffName))) && (userRole === "admin" || userRole === "superadmin") && (
                                 rec.auditCheckoutOverride?.by ? (
                                   <span className="block text-[10px] text-emerald-700">Checkout allowed by {rec.auditCheckoutOverride.by}</span>
                                 ) : (

@@ -4,6 +4,7 @@ import { getActor } from "@/lib/requirePermission";
 import { ADMIN_ROLES } from "@/lib/change-requests";
 import { salesRead } from "@/lib/repo/sales/shadow";
 import { getPendingDayCloseDate, getTonightDayCloseDate } from "@/lib/day-close-pending";
+import { hasCashierDuties } from "@/lib/cashier-duty";
 import { shapeMeSummary, summarySectionsForRole, type RawSummaryParts, type SummarySection } from "@/lib/me-summary";
 import { GET as getNotifications } from "@/app/api/notifications/route";
 import { GET as getEstimates } from "@/app/api/estimates/route";
@@ -58,7 +59,8 @@ export async function GET(req: Request) {
       leadShareInbox: async () => body(await getLeads(sub("/api/crm/leads?shareInbox=1"))),
     };
 
-    const sections = summarySectionsForRole(actor.role);
+    const duties = hasCashierDuties(actor.role, actor.designation);
+    const sections = summarySectionsForRole(actor.role, duties);
     const raw: RawSummaryParts = {};
     await Promise.all(
       sections.map(async (s) => {
@@ -71,7 +73,7 @@ export async function GET(req: Request) {
       })
     );
 
-    return NextResponse.json({ success: true, data: shapeMeSummary(actor.role, actor.id, raw) });
+    return NextResponse.json({ success: true, data: shapeMeSummary(actor.role, actor.id, raw, duties) });
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
   }

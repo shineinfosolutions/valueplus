@@ -11,6 +11,8 @@ export interface SessionActor {
   email: string;
   role: string;
   permissions: Permission[];
+  /** From the login (e.g. "Biller / Cashier"); lib/cashier-duty.ts reads it. */
+  designation?: string;
 }
 
 /** Overrides are read per request but cached briefly — this map changes rarely. */
@@ -61,6 +63,7 @@ export async function getActor(): Promise<SessionActor | null> {
     email: String(user.email || ""),
     role,
     permissions: permissionsForRole(role, overrides),
+    designation: String(user.designation || ""),
   };
 }
 
