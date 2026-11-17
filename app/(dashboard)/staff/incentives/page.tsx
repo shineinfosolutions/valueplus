@@ -22,7 +22,7 @@ function lineView(inv: any, l: any) {
 }
 import { PageShell } from "@/components/shared/page-shell";
 import { useQuery } from "@tanstack/react-query";
-import { 
+import {
   Award, TrendingUp, DollarSign, Users, Calendar,
   Search, Filter, Receipt, ChevronRight, ShieldCheck, Sparkles, Trophy, User
 } from "lucide-react";
@@ -36,6 +36,7 @@ import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { useSession } from "next-auth/react";
 import { TableShimmer, MetricCardsShimmer } from "@/components/shared/shimmer-skeleton";
 import { ExportMenu } from "@/components/shared/ExportMenu";
+import { StaffIncentivePanel } from "@/components/staff/StaffIncentivePanel";
 
 export default function SalesIncentivesPage() {
   const { data: session } = useSession();
@@ -57,6 +58,20 @@ export default function SalesIncentivesPage() {
       return json.success ? json.data : [];
     }
   });
+
+  // Earned / paid / left to pay per staff member (the same figures as Staff Directory), for the Admin and Manager.
+  const canSeeAccounts = ["admin", "superadmin", "manager"].includes(userRole);
+  const isAdminUser = ["admin", "superadmin"].includes(userRole);
+  const { data: accounts = [] } = useQuery({
+    queryKey: ["staff-overview", "list"],
+    queryFn: async () => {
+      const json = await (await fetch("/api/staff/overview")).json();
+      return json.success ? (json.data as any[]) : [];
+    },
+    enabled: canSeeAccounts,
+  });
+  const accountOf = (name: string) => (accounts as any[]).find((a) => normPerson(a.name) === normPerson(name)) || null;
+  const [panelOf, setPanelOf] = useState<any | null>(null);
 
   // Calculate incentive aggregation
   const staffSummary = useMemo(() => {
@@ -121,7 +136,7 @@ export default function SalesIncentivesPage() {
       const people = incentiveShares(inv).map((sh) => sh.name || "Counter / Direct");
       const matchesSearch = !search || exec.includes(q) || num.includes(q) || cust.includes(q) || people.some((n) => n.toLowerCase().includes(q));
       const matchesStaff = selectedStaff === "all" || people.some((n) => normPerson(n) === normPerson(selectedStaff));
-      
+
       return matchesSearch && matchesStaff;
     });
   }, [invoices, search, selectedStaff, isIndividualSalesman, currentUserName]);
@@ -252,13 +267,20 @@ export default function SalesIncentivesPage() {
         </div>
 
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4 pt-2">
-          {staffSummary.map((staff, idx) => (
-            <div 
-              key={staff.name} 
+          {staffSummary.map((staff, idx) => {
+            const acc = accountOf(staff.name);
+            return (
+            <div
+              key={staff.name}
+              role="button"
+              tabIndex={0}
+              onClick={() => setPanelOf(staff)}
+              onKeyDown={(e) => e.key === "Enter" && setPanelOf(staff)}
+              title="See the bills, payments and what is left to pay"
               className={cn(
-                "p-4 rounded-xl border transition-all relative overflow-hidden",
-                idx === 0 
-                  ? "bg-amber-500/15 border-amber-400/40 shadow-lg" 
+                "p-4 rounded-xl border transition-all relative overflow-hidden cursor-pointer",
+                idx === 0
+                  ? "bg-amber-500/15 border-amber-400/40 shadow-lg"
                   : "bg-white/5 border-white/10 hover:bg-white/10"
               )}
             >
@@ -272,12 +294,19 @@ export default function SalesIncentivesPage() {
                 <span className="text-xs text-slate-400">Earned:</span>
                 <span className="text-lg font-black text-emerald-400">{formatCurrency(staff.totalIncentive)}</span>
               </div>
+              {acc && (
+                <div className="mt-1 flex items-center justify-between text-[11px] font-semibold">
+                  <span className="text-sky-300">Paid {formatCurrency(acc.received || 0)}</span>
+                  <span className={(acc.balance || 0) > 0 ? "text-rose-300" : "text-slate-400"}>Left {formatCurrency(acc.balance || 0)}</span>
+                </div>
+              )}
               <div className="mt-1 flex items-center justify-between text-[11px] text-slate-300 font-mono">
                 <span>{staff.totalInvoices} Invoices</span>
                 <span>{formatCurrency(staff.totalSales)} Sales</span>
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
       </div>
 
@@ -430,6 +459,19 @@ export default function SalesIncentivesPage() {
           {viewInvoice && <ValueplusInvoice invoiceData={viewInvoice} onBack={() => setViewInvoice(null)} />}
         </DialogContent>
       </Dialog>
+      {panelOf && (
+        <StaffIncentivePanel
+          name={panelOf.name}
+          userId={accountOf(panelOf.name)?._id || null}
+          isAdmin={isAdminUser}
+          canSeeAccount={canSeeAccounts}
+          fallbackBills={panelOf.invoices.map((inv: any) => {
+            const sh = shareOf(inv, panelOf.name);
+            return { invoiceNumber: inv.invoiceNumber, date: inv.date, customerName: inv.customerName, total: sh?.amount ?? (Number(inv.total) || 0), incentive: sh?.total ?? 0 };
+          })}
+          onClose={() => setPanelOf(null)}
+        />
+      )}
     </PageShell>
   );
 }
