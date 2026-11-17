@@ -45,6 +45,7 @@ import {
   ExternalLink,
   Mail,
   type LucideIcon,
+  Target,
 } from "lucide-react";
 
 export type UserRole = "admin" | "warehouse" | "salesman" | "cashier" | "accounts" | "hr" | "supplier" | "manager" | "sales" | "driver";
@@ -177,6 +178,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { title: "Daily Attendance & Shifts", href: "/staff/attendance", icon: UserCheck, roles: ["admin", "hr", "salesman", "cashier", "warehouse", "accounts", "manager"] },
       { title: "Leave & Breaks", href: "/staff/leave-requests", icon: UserCheck, roles: ["admin", "hr", "salesman", "cashier", "warehouse", "accounts", "manager"] },
       { title: "Staff Tasks Delegation", href: "/staff/tasks", icon: CheckSquare, roles: ["admin", "hr", "salesman", "manager"] },
+      { title: "Sales Targets", href: "/staff/sales-targets", icon: Target, roles: ["admin", "hr", "salesman", "manager", "sales"] },
       { title: "Staff Directory", href: "/staff/directory", icon: Users, roles: ["admin", "manager"] },
       { title: "Staff Leaderboard", href: "/staff/leaderboard", icon: Award, roles: ["admin", "hr", "manager", "cashier", "accounts"] },
       { title: "Sales Incentives", href: "/staff/incentives", icon: Award, roles: ["admin", "hr", "salesman", "manager", "cashier", "sales"] },

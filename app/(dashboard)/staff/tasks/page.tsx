@@ -220,8 +220,8 @@ export default function StaffTasksPage() {
         (t.targetProduct || "").toLowerCase().includes(searchTerm.toLowerCase());
 
       if (!matchesSearch) return false;
-
-      if (activeTab === "sales_targets") return t.taskType === "sales_target";
+      // Sales targets have their own page now (/staff/sales-targets).
+      if (t.taskType === "sales_target") return false;
       if (activeTab === "pending") return t.status === "Pending" || t.status === "In Progress";
       if (activeTab === "completed") return t.status === "Completed";
       if (activeTab === "overdue") {
@@ -233,9 +233,10 @@ export default function StaffTasksPage() {
   }, [userScopedTasks, searchTerm, activeTab, todayStr, isSuperAdminOrAdmin, staffFilter]);
 
   // Metrics
-  const totalCount = userScopedTasks.length;
-  const pendingCount = userScopedTasks.filter((t: any) => t.status === "Pending" || t.status === "In Progress").length;
-  const completedCount = userScopedTasks.filter((t: any) => t.status === "Completed").length;
+  const plainTasks = userScopedTasks.filter((t: any) => t.taskType !== "sales_target");
+  const totalCount = plainTasks.length;
+  const pendingCount = plainTasks.filter((t: any) => t.status === "Pending" || t.status === "In Progress").length;
+  const completedCount = plainTasks.filter((t: any) => t.status === "Completed").length;
   const targetTasksCount = userScopedTasks.filter((t: any) => t.taskType === "sales_target").length;
 
   return (
@@ -293,18 +294,18 @@ export default function StaffTasksPage() {
           </div>
         </div>
 
-        <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-purple-200 dark:border-purple-900/40 shadow-sm flex items-center justify-between bg-gradient-to-br from-purple-500/5 to-transparent">
+        <a href="/staff/sales-targets" title="Open Sales Targets" className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-purple-200 dark:border-purple-900/40 shadow-sm flex items-center justify-between bg-gradient-to-br from-purple-500/5 to-transparent hover:shadow-md">
           <div>
             <div className="flex items-center gap-1.5">
               <p className="text-xs font-semibold text-purple-600 dark:text-purple-400 uppercase tracking-wider">🎯 Sales Targets</p>
-              <Badge variant="secondary" className="text-[10px] bg-purple-100 text-purple-800">Auto Invoice</Badge>
+              <Badge variant="secondary" className="text-[10px] bg-purple-100 text-purple-800">Open page →</Badge>
             </div>
             <p className="text-2xl font-black text-purple-600 dark:text-purple-400 mt-1">{targetTasksCount}</p>
           </div>
           <div className="w-11 h-11 rounded-xl bg-purple-100 dark:bg-purple-950/60 text-purple-600 flex items-center justify-center">
             <Target className="w-6 h-6" />
           </div>
-        </div>
+        </a>
 
         <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-amber-200 dark:border-amber-900/40 shadow-sm flex items-center justify-between">
           <div>
@@ -332,7 +333,6 @@ export default function StaffTasksPage() {
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
           {[
             { id: "all", label: "📋 All Tasks" },
-            { id: "sales_targets", label: "🎯 Sales Targets (Auto-Invoice)", badge: targetTasksCount },
             { id: "pending", label: "⏳ Pending", badge: pendingCount },
             { id: "completed", label: "✅ Completed" },
           ].map((tab) => (
@@ -627,18 +627,10 @@ export default function StaffTasksPage() {
                   <p className="text-[10px] text-slate-500 font-normal mt-0.5">Checklist, DO verification, customer follow-up</p>
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => setForm({ ...form, taskType: "sales_target" })}
-                  className={`p-2.5 rounded-xl border text-left font-bold ${
-                    form.taskType === "sales_target"
-                      ? "border-purple-500 bg-purple-50 text-purple-900 ring-2 ring-purple-500/20"
-                      : "border-slate-200 bg-white hover:bg-slate-50"
-                  }`}
-                >
-                  <p className="text-xs font-bold">🎯 Sales Target (Auto-Invoice)</p>
-                  <p className="text-[10px] text-purple-600 font-normal mt-0.5">Auto-completes as soon as salesman bills in POS</p>
-                </button>
+                <a href="/staff/sales-targets" className="p-2.5 rounded-xl border border-purple-200 bg-purple-50/60 text-left font-bold hover:bg-purple-50">
+                  <p className="text-xs font-bold">🎯 Sales Targets</p>
+                  <p className="text-[10px] text-purple-600 font-normal mt-0.5">Now on their own page: Staff → Sales Targets</p>
+                </a>
               </div>
             </div>
 

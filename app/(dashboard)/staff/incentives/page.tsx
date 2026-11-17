@@ -74,14 +74,16 @@ export default function SalesIncentivesPage() {
       // One row per salesman with a part in the bill (a shared lead's bill has more than one).
       for (const share of incentiveShares(inv)) {
       const exec = (share.name || "Counter / Direct").trim();
+      // One row per person however the name was typed on the bill ("AMIT SINGH" and "Amit Singh" are the same man).
+      const key = normPerson(exec) || exec.toLowerCase();
 
       // If individual salesman, skip invoices not belonging to them
       // Each person sees only his own incentive: the full name must match (a first name alone would also pick up
       // another "Amit").
       if (isIndividualSalesman && normPerson(share.name) !== normPerson(currentUserName)) return;
 
-      if (!map[exec]) {
-        map[exec] = {
+      if (!map[key]) {
+        map[key] = {
           name: exec,
           totalInvoices: 0,
           totalSales: 0,
@@ -91,11 +93,13 @@ export default function SalesIncentivesPage() {
         };
       }
 
-      map[exec].totalInvoices += 1;
-      map[exec].totalSales += share.amount;
-      map[exec].totalUnits += share.units;
-      map[exec].totalIncentive += share.total;
-      map[exec].invoices.push(inv);
+      // Show the name as it is usually written (not in capitals) when both spellings occur.
+      if (map[key].name === map[key].name.toUpperCase() && exec !== exec.toUpperCase()) map[key].name = exec;
+      map[key].totalInvoices += 1;
+      map[key].totalSales += share.amount;
+      map[key].totalUnits += share.units;
+      map[key].totalIncentive += share.total;
+      map[key].invoices.push(inv);
       }
     });
 
@@ -116,7 +120,7 @@ export default function SalesIncentivesPage() {
 
       const people = incentiveShares(inv).map((sh) => sh.name || "Counter / Direct");
       const matchesSearch = !search || exec.includes(q) || num.includes(q) || cust.includes(q) || people.some((n) => n.toLowerCase().includes(q));
-      const matchesStaff = selectedStaff === "all" || people.includes(selectedStaff);
+      const matchesStaff = selectedStaff === "all" || people.some((n) => normPerson(n) === normPerson(selectedStaff));
       
       return matchesSearch && matchesStaff;
     });

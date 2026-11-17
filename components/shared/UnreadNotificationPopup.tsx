@@ -110,10 +110,12 @@ export function UnreadNotificationPopup() {
                     onClick={() => {
                       markRead({ id: String(n._id) });
                       setOpen(false);
-                      router.push(n.link);
+                      // The cashier's reminder opens tonight's cash audit form right here (components/shared/DayCloseGate.tsx).
+                      if (/cashAudit=tonight/.test(String(n.link))) window.dispatchEvent(new Event("open-tonight-cash-audit"));
+                      else router.push(n.link);
                     }}
                   >
-                    Open
+                    {/cashAudit=tonight/.test(String(n.link)) ? "Do cash audit" : "Open"}
                   </Button>
                 )}
                 <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => markRead({ id: String(n._id) })}>

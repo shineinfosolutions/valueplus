@@ -2,7 +2,7 @@
 
 import { BrandSalesCard } from "@/components/shared/BrandSalesCard";
 import { StockOrdersCard } from "@/components/dashboard/StockOrdersCard";
-import { TargetProgress } from "@/components/staff/TargetProgress";
+import { SalesTargetsMini } from "@/components/dashboard/SalesTargetsMini";
 import { MyIncentiveCard } from "@/components/staff/MyIncentiveCard";
 import { IncentivePlanCard } from "@/components/staff/IncentivePlanCard";
 import { FollowUpDialog, LastFollowUpLine } from "@/components/shared/FollowUpDialog";
@@ -374,35 +374,8 @@ export function SalesmanDashboardView({ session }: { session: any }) {
         <QuickScan open={scanOpen} onClose={() => setScanOpen(false)} />
       </div>
 
-      {/* ACTIVE SALES TARGET NOTIFICATION CARD */}
-      {tasks.some((t: any) => t.taskType === "sales_target" && t.status !== "Completed") && (
-        <div className="bg-gradient-to-r from-purple-900/40 via-purple-950/20 to-transparent border-l-4 border-purple-500 p-3 rounded-xl bg-white shadow-xs border border-purple-100 flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="w-7 h-7 rounded-lg bg-purple-100 text-purple-700 flex items-center justify-center shrink-0">
-              <Target className="w-5 h-5 animate-pulse" />
-            </div>
-            <div>
-              <p className="text-xs font-black text-purple-950 uppercase tracking-wide flex items-center gap-1.5">
-                <span>Active Showroom Sales Target Assigned</span>
-                <Badge className="bg-purple-600 text-white text-[10px]">Auto-Completes On Billing</Badge>
-              </p>
-              {tasks.filter((t: any) => t.taskType === "sales_target" && t.status !== "Completed").slice(0, 3).map((targetTask: any) => (
-                <div key={targetTask._id} className="mt-1">
-                  <p className="text-xs text-purple-900 font-medium">
-                    Goal: <span className="font-bold">{targetTask.taskTitle}</span> (Due: {targetTask.dueDate})
-                  </p>
-                  <TargetProgress task={targetTask} />
-                </div>
-              ))}
-            </div>
-          </div>
-          <Link href="/staff/tasks">
-            <Button size="sm" className="bg-purple-600 hover:bg-purple-700 text-white font-bold h-8 text-xs shrink-0">
-              View Target Tasks
-            </Button>
-          </Link>
-        </div>
-      )}
+      {/* MY SALES TARGETS: same numbers as the Sales Targets page (counted from the bills) */}
+      <SalesTargetsMini />
 
       {/* PERIOD FILTER (same as the admin dashboard) */}
       <div className="bg-white p-2.5 rounded-xl border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-3">
