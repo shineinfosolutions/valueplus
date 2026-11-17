@@ -45,8 +45,8 @@ import { ItemIncentiveDialog } from "@/components/items/ItemIncentiveDialog";
 import { cleanRules, flatFieldsFor, liveRulesOf, rulesOf, ruleText } from "@/lib/incentive-rules";
 import { ProductReferenceImportModal } from "@/components/masters/ProductReferenceImportModal";
 import { VspSheetImportModal } from "@/components/masters/VspSheetImportModal";
-import { PriceRestoreDialog } from "@/components/masters/PriceRestoreDialog";
 import { OpeningDetailDialog } from "@/components/masters/OpeningDetailDialog";
+import { PurchaseBillPrintModal } from "@/components/PurchaseBillPrintModal";
 import { VpCodeImportModal } from "@/components/masters/VpCodeImportModal";
 import { BillingEntityBadge } from "@/components/shared/BillingEntityPicker";
 import { BILLING_ENTITY_LIST, entityOf } from "@/lib/billing-entity";
@@ -172,9 +172,25 @@ function ItemsPageContent() {
   const canSetIncentive = ["admin", "superadmin", "manager", "cashier"].includes(userRole);
   const [productReferenceOpen, setProductReferenceOpen] = useState(false);
   const [vspImportOpen, setVspImportOpen] = useState(false);
-  const [priceRestoreOpen, setPriceRestoreOpen] = useState(false);
   // The ledger's Opening row, opened like a bill.
   const [openingRow, setOpeningRow] = useState<any | null>(null);
+  // A purchase entry / return from the ledger, opened in the purchase bill view (like an invoice).
+  const [purchaseBill, setPurchaseBill] = useState<any | null>(null);
+  const openPurchaseBill = async (id: string) => {
+    try {
+      for (const url of ["/api/purchase-entries", "/api/purchase-entries?type=debit-note"]) {
+        const j = await (await fetch(url)).json();
+        const found = (j?.data || []).find((e: any) => String(e._id || e.id) === String(id));
+        if (found) {
+          setPurchaseBill(found);
+          return;
+        }
+      }
+      toast.error("That purchase bill was not found.");
+    } catch {
+      toast.error("Could not open the purchase bill.");
+    }
+  };
   const [vpCodeImportOpen, setVpCodeImportOpen] = useState(false);
   // Putting VP codes on products from a sheet: the same people who can update prices from a sheet.
   const canImportVpCodes = ["admin", "superadmin", "manager", "accounts"].includes(userRole);
@@ -235,7 +251,8 @@ function ItemsPageContent() {
   // the movements that explain a stock change with no bill behind it.
   const ledgerTransactions = allLedgerTransactions.filter((t: any) => {
     if (ledgerTab === "all") return true;
-    if (ledgerTab === "purchase") return t.source === "purchase";
+    // Purchases: the opening stock (what the product started with) and every purchase entry / return.
+    if (ledgerTab === "purchase") return t.source === "purchase" || t.source === "opening";
     if (ledgerTab === "sales") return t.source === "sales";
     return !["purchase", "sales"].includes(t.source);
   });
@@ -687,17 +704,7 @@ function ItemsPageContent() {
             >
               <UploadCloud className="w-3.5 h-3.5 mr-1.5" /> Update Prices from Sheet
             </Button>
-            {(userRole === "admin" || userRole === "superadmin") && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setPriceRestoreOpen(true)}
-                className="text-xs border-amber-300 text-amber-800 hover:bg-amber-50"
-                title="Put back purchase costs that price-sheet uploads changed"
-              >
-                Restore purchase cost
-              </Button>
-            )}
+
             {canImportVpCodes && (
               <Button
                 variant="outline"
@@ -2163,9 +2170,9 @@ function ItemsPageContent() {
                       return (
                         <div
                           key={t.id}
-                          className={cn("bg-white border border-slate-200 rounded-lg p-3 hover:shadow-md transition-shadow", isOpening && "cursor-pointer hover:border-[#3F63AD]")}
-                          onClick={isOpening ? () => setOpeningRow(t) : undefined}
-                          title={isOpening ? "Open the opening stock details" : undefined}
+                          className={cn("bg-white border border-slate-200 rounded-lg p-3 hover:shadow-md transition-shadow", (isOpening || (isPurchase && t.docId)) && "cursor-pointer hover:border-[#3F63AD]")}
+                          onClick={isOpening ? () => setOpeningRow(t) : isPurchase && t.docId ? () => openPurchaseBill(t.docId) : undefined}
+                          title={isOpening ? "Open the opening stock details" : isPurchase && t.docId ? "Open the purchase bill" : undefined}
                         >
                           <div className="flex justify-between items-start mb-2">
                             <div className="min-w-0">
@@ -2176,15 +2183,19 @@ function ItemsPageContent() {
                                 </Badge>
                               </div>
                               <p className="text-xs text-muted-foreground">
-                                {isOpening ? "Before recorded movements" : formatDate(t.date)}
+                                {isOpening
+                                  ? ledgerData?.openingDetail?.addedOn
+                                    ? `Opening stock · product added ${formatDate(ledgerData.openingDetail.addedOn)}`
+                                    : "Before recorded movements"
+                                  : isPurchase
+                                  ? `${t.type === "PURCHASE_RETURN" ? "Returned" : "Purchased"} on ${formatDate(t.date)} · bill ${t.refNo}`
+                                  : formatDate(t.date)}
                               </p>
                             </div>
                             {(() => {
                               // A sale opens its invoice; a purchase (or purchase return) opens that purchase bill. New tab, so the ledger stays open.
                               const href = isSale && t.refNo
                                 ? `/invoice?billid=${encodeURIComponent(t.refNo)}`
-                                : isPurchase && t.docId
-                                ? `/purchase/entries?view=${encodeURIComponent(t.docId)}`
                                 : "";
                               const badge = (
                                 <Badge variant="outline" className={cn("font-mono text-xs text-[#3F63AD] border-[#3F63AD]/20 bg-[#3F63AD]/5 shrink-0", href && "cursor-pointer underline-offset-2 hover:underline hover:bg-[#3F63AD]/10")}>
@@ -2192,7 +2203,7 @@ function ItemsPageContent() {
                                 </Badge>
                               );
                               return href ? (
-                                <a href={href} target="_blank" rel="noopener noreferrer" title="Open bill" className="shrink-0">
+                                <a href={href} target="_blank" rel="noopener noreferrer" title="Open bill" className="shrink-0" onClick={(e) => e.stopPropagation()}>
                                   {badge}
                                 </a>
                               ) : (
@@ -2259,18 +2270,14 @@ function ItemsPageContent() {
         onApplied={() => queryClient.invalidateQueries({ queryKey: ["items"] })}
       />
 
+      <PurchaseBillPrintModal isOpen={!!purchaseBill} onClose={() => setPurchaseBill(null)} billData={purchaseBill} />
+
       <OpeningDetailDialog
         open={!!openingRow}
         onClose={() => setOpeningRow(null)}
         product={viewingItem}
         row={openingRow}
         detail={ledgerData?.openingDetail}
-      />
-
-      <PriceRestoreDialog
-        open={priceRestoreOpen}
-        onOpenChange={setPriceRestoreOpen}
-        onApplied={() => queryClient.invalidateQueries({ queryKey: ["items"] })}
       />
 
       <VspSheetImportModal
