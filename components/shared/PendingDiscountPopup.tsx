@@ -97,7 +97,7 @@ export function PendingDiscountPopup() {
               <div className="mt-1 grid grid-cols-3 gap-1 text-center text-[11px]">
                 <div><p className="text-slate-500">Asked price</p><p className="font-bold">{formatCurrency(r.price)}</p></div>
                 <div><p className="text-slate-500">Discount</p><p className="font-bold text-rose-700">{r.percent}%</p></div>
-                <div><p className="text-slate-500">Less (total)</p><p className="font-bold text-rose-700">{formatCurrency((r.sellingPrice - r.price) * (r.quantity || 1))}</p></div>
+                <div><p className="text-slate-500">Less (total)</p><p className="font-bold text-rose-700">{formatCurrency(((r.vsp || r.sellingPrice) - r.price) * (r.quantity || 1))}</p></div>
               </div>
               <p className="mt-1 text-xs">Requested by <b>{r.requestedBy}</b> <span className="capitalize text-slate-500">({r.requestedByRole})</span>{r.tier === "admin" ? " · above 12%, Admin only" : r.tier === "manager" ? " · 11–12%, Store Manager" : " · 8–10%, Cashier"}</p>
               <div className="mt-2 flex gap-2">
@@ -122,9 +122,9 @@ export function PendingDiscountPopup() {
                   Approve this price
                 </Button>
               </div>
-              {Number(otherPrice[r._id]) > 0 && r.sellingPrice > 0 && (
+              {Number(otherPrice[r._id]) > 0 && (r.vsp || r.sellingPrice) > 0 && (
                 <p className="mt-0.5 text-[10px] text-slate-500">
-                  = {Math.round(((r.sellingPrice - Number(otherPrice[r._id])) / r.sellingPrice) * 10000) / 100}% off the selling price
+                  = {Math.round((((r.vsp || r.sellingPrice) - Number(otherPrice[r._id])) / (r.vsp || r.sellingPrice)) * 10000) / 100}% off the {r.vsp ? "VSP" : "selling price"}
                 </p>
               )}
             </div>

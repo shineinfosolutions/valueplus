@@ -96,6 +96,12 @@ export function PriceAndIncentive({ item, role }: { item: any; role: string }) {
         return;
       }
       const doc = res.data?.[0];
+      if (!doc) {
+        // The server found no discount that needs approval at this price: say so, and show the price.
+        setRequest({ id: "", status: "approved", price: atPrice, tier: "" });
+        toast.info("No approval is needed at this price.");
+        return;
+      }
       if (doc) {
         setRequest({ id: String(doc._id), status: doc.status, price: atPrice, tier: doc.tier });
         toast.success(`Sent to ${TIER_LABEL[doc.tier as keyof typeof TIER_LABEL] || "the approver"} for approval.`);

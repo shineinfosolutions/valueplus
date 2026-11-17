@@ -1,6 +1,6 @@
 /**
  * Who may give how much discount (no imports, so the product screen can use it too): the discount is how far the price
- * offered is below the product's selling price.
+ * offered is below the product's VSP (the selling price for a product with no VSP).
  *   up to 7%             the salesman himself
  *   above 7%, up to 10%  the Cashier
  *   above 10%, up to 12% the Store Manager

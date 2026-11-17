@@ -6,7 +6,8 @@ import DiscountApproval from "@/models/DiscountApproval";
 /**
  * Discount approval on estimates and bills.
  *
- * The discount is how far the price offered is below the product's selling price. Who may give it:
+ * The discount is how far the price offered is below the product's VSP (the price the salesman sees; the selling
+ * price only for a product with no VSP — owner's decision, 2026-11-17). Who may give it:
  *   up to 7%            the salesman himself (no approval)
  *   above 7%, up to 10% the Cashier
  *   above 10%, up to 12% the Store Manager
@@ -32,6 +33,7 @@ export interface DiscountLine {
   itemId: string;
   itemName: string;
   brand: string;
+  /** The catalog selling price (shown to the approver). The discount is measured from `vsp` (or this, with no VSP). */
   sellingPrice: number;
   vsp: number;
   purchasePrice: number;
@@ -52,7 +54,7 @@ export const decidersOf = (tier: DiscountTier): string[] =>
 export const normKey = (s: any) => String(s || "").trim().toLowerCase().replace(/\s+/g, " ");
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
-/** Every line priced more than SELF_MAX_PERCENT below the product's selling price (the price is taken from the catalog, never from the form). */
+/** Every line priced more than SELF_MAX_PERCENT below the product's VSP, or selling price when it has no VSP (prices are taken from the catalog, never from the form). */
 export async function discountedLines(items: any[]): Promise<DiscountLine[]> {
   await connectToDatabase();
   const lines = Array.isArray(items) ? items : [];
@@ -68,10 +70,11 @@ export async function discountedLines(items: any[]): Promise<DiscountLine[]> {
     const prod = (mongoose.isValidObjectId(l?.itemId) && byId.get(String(l.itemId))) || byName.get(normKey(l?.itemName || l?.name));
     if (!prod) continue;
     const selling = Number(prod.sellingPrice) || 0;
-    if (selling <= 0) continue;
+    const base = Number(prod.vsp) || selling;
+    if (base <= 0) continue;
     const price = (Number(l.rate) || 0) - (Number(l.discount) || 0);
-    if (price >= selling) continue;
-    const percent = r2(((selling - price) / selling) * 100);
+    if (price >= base) continue;
+    const percent = r2(((base - price) / base) * 100);
     const tier = tierFor(percent);
     if (!tier) continue;
     out.push({
