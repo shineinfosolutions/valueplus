@@ -19,6 +19,7 @@ import { formatCurrency } from "@/lib/utils";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { ExportMenu } from "@/components/shared/ExportMenu";
 import { describeDenominations } from "@/lib/cashDenominations";
+import { HandoverBreakdown } from "@/components/dashboard/HandoverBreakdown";
 import { todayInIndia } from "@/lib/today";
 import { useSession } from "next-auth/react";
 
@@ -870,6 +871,9 @@ export default function BankAccountsAndCashRegisterPage() {
                                 <span className="text-[10.5px] text-slate-500 block truncate max-w-[220px]">
                                   {tx.description}
                                 </span>
+                              )}
+                              {tx.category === "MD_HANDOVER" && (
+                                <HandoverBreakdown amount={Number(tx.amount) || 0} breakdown={tx.breakdown} className="mt-0.5 max-w-[320px]" />
                               )}
                             </td>
 

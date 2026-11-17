@@ -165,7 +165,7 @@ export function CashGivenCard() {
           <p className="text-lg font-black text-emerald-800 font-mono">{formatCurrency(todayTotal)}</p>
           <p className="text-[10px] text-slate-500">{todays.length} handover{todays.length === 1 ? "" : "s"}</p>
         </div>
-        <div>
+        <div className="min-w-0">
           <p className="text-[10px] font-bold text-slate-500 uppercase">Last handover</p>
           <p className="text-lg font-black text-slate-900 font-mono">{last ? formatCurrency(last.amount) : "—"}</p>
           <p className="text-[10px] text-slate-500 truncate">{last ? `${String(last.date).slice(0, 10)}${last.recordedBy ? ` · ${last.recordedBy}` : ""}` : "none yet"}</p>
