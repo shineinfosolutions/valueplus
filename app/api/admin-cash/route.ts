@@ -44,6 +44,8 @@ async function buildBook() {
       reference: e.referenceNo || "",
       details: `Handed over by ${e.recordedBy || "Cashier"}${e.handedTo ? ` to ${e.handedTo}` : ""}${e.description ? ` · ${e.description}` : ""}`,
       recordedBy: e.recordedBy || "",
+      // Which day's cash this handover was (lib/cashRegister.ts).
+      breakdown: e.breakdown || null,
     });
   }
   for (const e of entries as any[]) {

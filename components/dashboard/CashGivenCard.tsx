@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { formatCurrency } from "@/lib/utils";
+import { HandoverBreakdown } from "@/components/dashboard/HandoverBreakdown";
 import { todayInIndia } from "@/lib/today";
 import { CASH_LIVE_PATHS } from "@/components/providers/RealtimeProvider";
 import { DateRangeFilter, resolveDateRange } from "@/components/shared/date-range-filter";
@@ -141,10 +142,11 @@ export function CashGivenCard() {
         <div className="mt-2 space-y-1.5" onClick={(e) => e.stopPropagation()}>
           {pending.map((p) => (
             <div key={p._id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 p-2">
-              <p className="text-xs text-amber-900">
+              <div className="text-xs text-amber-900">
                 <b>{p.recordedBy}</b> says they gave you <b className="font-mono">{formatCurrency(p.amount)}</b> · {String(p.date).slice(0, 10)} {p.time}
                 <span className="block text-[10px] text-amber-800">Counts only after you confirm you received it.</span>
-              </p>
+                <HandoverBreakdown amount={p.amount} breakdown={p.breakdown} className="mt-0.5" />
+              </div>
               <span className="flex gap-1.5 shrink-0">
                 <Button size="sm" className="h-8 px-2.5 text-xs bg-emerald-600 hover:bg-emerald-700" disabled={review.isPending} onClick={() => review.mutate({ id: p._id, action: "confirm" })}>
                   <Check className="w-3.5 h-3.5 mr-1" /> Received
@@ -167,6 +169,7 @@ export function CashGivenCard() {
           <p className="text-[10px] font-bold text-slate-500 uppercase">Last handover</p>
           <p className="text-lg font-black text-slate-900 font-mono">{last ? formatCurrency(last.amount) : "—"}</p>
           <p className="text-[10px] text-slate-500 truncate">{last ? `${String(last.date).slice(0, 10)}${last.recordedBy ? ` · ${last.recordedBy}` : ""}` : "none yet"}</p>
+          {last && <HandoverBreakdown amount={last.amount} breakdown={last.breakdown} className="mt-0.5" />}
         </div>
         <div>
           <div className="flex items-center justify-between gap-1">
@@ -196,7 +199,17 @@ export function CashGivenCard() {
           <p className="text-[10px] text-slate-500">same as the cash register</p>
         </div>
         <div>
-          <p className="text-[10px] font-bold text-slate-500 uppercase">Cash with Admin</p>
+          <div className="flex items-center justify-between gap-1">
+            <p className="text-[10px] font-bold text-slate-500 uppercase">Cash with Admin</p>
+            <button
+              type="button"
+              title="Deposit the Admin's cash in a bank"
+              onClick={(e) => { e.stopPropagation(); setDeposit({ amount: String(Math.round(adminBook?.available || 0) || ""), bankAccountId: "", referenceNo: "" }); setDepositOpen(true); }}
+              className="h-6 px-2 rounded-full bg-blue-600 hover:bg-blue-700 text-white text-[10px] font-bold shrink-0"
+            >
+              Deposit in bank
+            </button>
+          </div>
           <p className="text-lg font-black text-emerald-900 font-mono">{formatCurrency(adminBook?.available || 0)}</p>
           <p className="text-[10px] text-slate-500">received − deposited − spent</p>
         </div>

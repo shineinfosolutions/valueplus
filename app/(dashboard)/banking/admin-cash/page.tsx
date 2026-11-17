@@ -13,6 +13,7 @@ import { ExportMenu } from "@/components/shared/ExportMenu";
 import { Plus, X } from "lucide-react";
 import { toast } from "sonner";
 import { cn, formatCurrency } from "@/lib/utils";
+import { HandoverBreakdown } from "@/components/dashboard/HandoverBreakdown";
 import { todayInIndia } from "@/lib/today";
 
 type Period = "all" | "today" | "week" | "month" | "lastmonth" | "custom";
@@ -267,6 +268,7 @@ export default function AdminCashPage() {
                         <td className="px-3 py-2.5"><Badge variant="outline" className={cn("text-[11px]", KIND_STYLE[r.kind])}>{r.label}</Badge></td>
                         <td className="px-3 py-2.5 text-xs text-slate-600 max-w-[320px]">
                           {r.details || "—"}
+                          {r.kind === "RECEIVED" && <HandoverBreakdown amount={r.amountIn} breakdown={r.breakdown} className="mt-0.5" />}
                           {r.reference && <p className="text-[10px] font-mono text-slate-400">Ref {r.reference}</p>}
                           <p className="text-[10px] text-slate-400">by {r.recordedBy}</p>
                         </td>

@@ -69,6 +69,7 @@ export async function getCashRegisterSummary(asOfDate?: string) {
         recordedBy: tx.recordedBy || "Cashier",
         description: tx.description || "",
         reason: tx.adminRejectReason || "",
+        at: momentOf(tx.date, tx.time, (tx as any).createdAt),
       };
       (tx.adminStatus === "pending" ? pendingHandovers : rejectedHandovers).push(row);
       return;
@@ -297,6 +298,41 @@ export async function getCashRegisterSummary(asOfDate?: string) {
     sinceLastHandover.push(e);
   });
 
+  // Each handover broken down by day: the cash that came in on each day between the handover before it and this one
+  // (and the cash that went out in that time, other than handovers), so the Admin sees "10 Nov ₹5,000 · 12 Nov ₹7,000"
+  // instead of one lump on the day it was received. Pending handovers get it too (the Admin checks it before confirming);
+  // a refused handover is not a handover, so it is not counted as the one before.
+  const allHandovers = [...consolidatedLedger.filter((e) => e.category === "MD_HANDOVER"), ...pendingHandovers].sort(
+    (a, b) => (Number(a.at) || 0) - (Number(b.at) || 0)
+  );
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  let prevAt = 0;
+  for (const h of allHandovers) {
+    const upTo = Number(h.at) || 0;
+    const days = new Map<string, number>();
+    let cashIn = 0;
+    let cashOut = 0;
+    for (const e of consolidatedLedger) {
+      if (e.category === "MD_HANDOVER") continue;
+      const at = Number(e.at) || 0;
+      if (!(at > prevAt && at <= upTo)) continue;
+      const amt = Number(e.amount) || 0;
+      if (e.type === "INFLOW") {
+        cashIn += amt;
+        const d = String(e.date || "").slice(0, 10);
+        days.set(d, (days.get(d) || 0) + amt);
+      } else cashOut += amt;
+    }
+    h.breakdown = {
+      byDay: Array.from(days.entries())
+        .sort((a, b) => a[0].localeCompare(b[0]))
+        .map(([date, amount]) => ({ date, amount: r2(amount) })),
+      cashIn: r2(cashIn),
+      cashOut: r2(cashOut),
+    };
+    prevAt = upTo;
+  }
+
   // The starting figure is the one the Admin set from a real drawer count; until then 0.
   // (It used to be a fixed 2,00,000 that was never real cash.)
   const setting: any = await stockRead("cashRegisterSetting.get");
@@ -356,7 +392,9 @@ export async function getCashRegisterSummary(asOfDate?: string) {
     mdHandoversTotal,
     cashExpensesTotal,
     cashSinceLastHandover: Math.max(0, Math.round(cashSinceLastHandover * 100) / 100),
-    lastHandover: lastHandover ? { amount: lastHandover.amount, date: lastHandover.date, time: lastHandover.time, at: lastHandover.at } : null,
+    lastHandover: lastHandover
+      ? { amount: lastHandover.amount, date: lastHandover.date, time: lastHandover.time, at: lastHandover.at, breakdown: lastHandover.breakdown }
+      : null,
     sinceLastHandover: sinceLastHandover.sort((a, b) => (a.at || 0) - (b.at || 0)),
     pendingHandovers,
     rejectedHandovers: rejectedHandovers.slice(0, 3),
