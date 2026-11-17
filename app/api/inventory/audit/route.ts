@@ -9,6 +9,7 @@ import { todayInIndia } from "@/lib/today";
 import { isMobileProduct } from "@/lib/mobile-product";
 import { needsBrand } from "@/lib/brand-names";
 import { readStock } from "@/lib/repo/stock/shadow-read";
+import { auditKindOf, cleanLocations, locationTotal } from "@/lib/audit-locations";
 
 /** The product's brand on each audit line (read from the catalog now, so the audit list can be opened brand by brand). */
 async function withBrands(audit: any) {
@@ -19,8 +20,9 @@ async function withBrands(audit: any) {
   return { ...audit, items: audit.items.map((i: any) => ({ ...i, brand: brand.get(String(i.productId)) || "" })) };
 }
 
-/** Today's audit of one kind: the Mobile audit, or the full daily one (every audit before kinds existed). */
-const kindFilter = (kind: string) => (kind === "mobile" ? { kind: "mobile" } : { kind: { $ne: "mobile" } });
+/** Today's audit of one kind: Mobile, Electronic (everything but phones), or the older full daily one. */
+const kindFilter = (kind: string) =>
+  kind === "mobile" || kind === "electronic" ? { kind } : { kind: { $nin: ["mobile", "electronic"] } };
 
 /** Roles that can run the Live Audit without being granted it one by one. */
 const AUDIT_ROLES = ["admin", "superadmin", "manager", "cashier", "warehouse"];
@@ -63,6 +65,7 @@ export async function GET(req: Request) {
       // (Live Audit access) still read MongoDB.
       const todayAudit: any = await readStock("inventoryAudits.forDay", { date: today, kind: "all" });
       const todayMobileAudit: any = await readStock("inventoryAudits.forDay", { date: today, kind: "mobile" });
+      const todayElectronicAudit: any = await readStock("inventoryAudits.forDay", { date: today, kind: "electronic" });
       const pending = !todayAudit || todayAudit.status === "In Progress";
       return NextResponse.json({
         success: true,
@@ -72,6 +75,7 @@ export async function GET(req: Request) {
         auditPending: pending,
         todayAudit: summary(todayAudit),
         todayMobileAudit: summary(todayMobileAudit),
+        todayElectronicAudit: summary(todayElectronicAudit),
       });
     }
 
@@ -128,7 +132,7 @@ export async function POST(req: Request) {
     // every product with the stock the system expects right now.
     if (body.action === "start") {
       const warehouse = String(body.warehouse || "");
-      const kind = body.kind === "mobile" ? "mobile" : "all";
+      const kind = auditKindOf(body.kind);
       const existing: any = await InventoryAudit.findOne({ auditDate: today, ...kindFilter(kind) }).sort({ createdAt: -1 }).lean();
       if (existing) {
         // A Mobile audit that is still being counted picks up any phone it missed (the phone list is
@@ -182,6 +186,8 @@ export async function POST(req: Request) {
       let products: any[] = await Item.find(filter).select("name vpCode code category brand hsnCode currentStock").sort({ name: 1 }).lean();
       // The Mobile audit counts the phones only; the server picks them, not the form.
       if (kind === "mobile") products = products.filter((p) => isMobileProduct(p));
+      // The Electronic audit counts everything that is not a phone.
+      if (kind === "electronic") products = products.filter((p) => !isMobileProduct(p));
       if (!products.length) {
         return NextResponse.json({ success: false, error: kind === "mobile" ? "No mobile products found to audit." : "No products to audit." }, { status: 400 });
       }
@@ -206,7 +212,7 @@ export async function POST(req: Request) {
         auditorId: actor.id,
         warehouse,
         kind,
-        category: kind === "mobile" ? "Mobiles" : "All Categories",
+        category: kind === "mobile" ? "Mobiles" : kind === "electronic" ? "Electronics" : "All Categories",
         items,
         totalExpected: items.reduce((s, i) => s + i.expectedStock, 0),
         status: "In Progress",
@@ -230,7 +236,10 @@ export async function POST(req: Request) {
       const ops: any[] = [];
       for (const c of counts) {
         const pid = String(c.productId || "");
-        const phys = Number(c.physicalStock);
+        // A location-wise count (Display, Godam, ...): the physical count is their sum.
+        const locations = c.locations !== undefined ? cleanLocations(c.locations) : null;
+        if (c.locations !== undefined && !locations) continue;
+        const phys = locations ? locationTotal(locations) : Number(c.physicalStock);
         if (!expectedBy.has(pid) || !Number.isFinite(phys) || phys < 0 || !Number.isInteger(phys)) continue;
         const condition = ["Good", "Damaged", "Missing", "Other"].includes(c.condition) ? c.condition : "Good";
         ops.push({
@@ -245,6 +254,7 @@ export async function POST(req: Request) {
                 "items.$[it].counted": true,
                 "items.$[it].countedBy": actor.name,
                 "items.$[it].countedAt": now,
+                ...(locations ? { "items.$[it].locations": locations } : {}),
               },
             },
             arrayFilters: [{ "it.productId": pid }],

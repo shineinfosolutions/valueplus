@@ -6,17 +6,62 @@ import { PageShell } from "@/components/shared/page-shell";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
-import { ClipboardCheck, Search, CheckCircle2, ShieldCheck, Radio, Smartphone } from "lucide-react";
+import { ClipboardCheck, Search, CheckCircle2, ShieldCheck, Radio, Smartphone, Tv, Printer } from "lucide-react";
 import { toast } from "sonner";
 import { useBranch } from "@/context/BranchContext";
 import { ExportMenu } from "@/components/shared/ExportMenu";
 import { ProductLedgerModal } from "@/components/ProductLedgerModal";
 import { useLive } from "@/components/providers/RealtimeProvider";
+import { AUDIT_LOCATIONS } from "@/lib/audit-locations";
 
 const PAGE_SIZE = 100;
+
+type AuditKindUI = "all" | "mobile" | "electronic";
+const KIND_LABEL: Record<string, string> = { mobile: "Mobile", electronic: "Electronic", all: "All products" };
+
+/** Brand and category of an audit line, for grouping like the paper Stock Status Report. */
+const brandOf = (i: any) => String(i.brand || "").trim() || "Unbranded";
+const catOf = (i: any) => String(i.category || "").trim() || "General";
+const byBrandCat = (a: any, b: any) =>
+  brandOf(a).localeCompare(brandOf(b)) || catOf(a).localeCompare(catOf(b)) || String(a.productName).localeCompare(String(b.productName));
+
+/** Print a finished audit in the layout of the paper Stock Status Report (brand / category rows with totals). */
+function printAudit(detail: any) {
+  const esc = (v: any) => String(v ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] as string));
+  const items = [...(detail.items || [])].sort(byBrandCat);
+  const sum = (list: any[], f: (i: any) => number) => list.reduce((t, i) => t + (Number(f(i)) || 0), 0);
+  const cols = AUDIT_LOCATIONS.length + 4;
+  let body = "";
+  let lastBrand = "";
+  let lastCat = "";
+  for (const i of items) {
+    if (brandOf(i) !== lastBrand) {
+      lastBrand = brandOf(i);
+      lastCat = "";
+      const list = items.filter((x) => brandOf(x) === lastBrand);
+      body += `<tr class="b"><td>${esc(lastBrand)}</td><td class="n">${sum(list, (x) => x.expectedStock)}</td><td colspan="${cols - 2}"></td></tr>`;
+    }
+    if (catOf(i) !== lastCat) {
+      lastCat = catOf(i);
+      const list = items.filter((x) => brandOf(x) === lastBrand && catOf(x) === lastCat);
+      body += `<tr class="c"><td>${esc(lastCat)}</td><td class="n">${sum(list, (x) => x.expectedStock)}</td><td colspan="${cols - 2}"></td></tr>`;
+    }
+    const loc = i.locations || {};
+    const cells = AUDIT_LOCATIONS.map(({ key }) => `<td class="n">${loc[key] ? esc(loc[key]) : ""}</td>`).join("");
+    const counted = i.counted !== false;
+    body += `<tr><td>${esc(i.productName)}</td><td class="n">${esc(i.expectedStock)}</td>${cells}<td class="n">${counted ? esc(i.physicalStock) : ""}</td><td class="n">${counted && i.difference ? esc(i.difference > 0 ? "+" + i.difference : i.difference) : ""}</td><td>${esc(i.remarks || "")}</td></tr>`;
+  }
+  const head = `<tr><th>Description</th><th>Qty</th>${AUDIT_LOCATIONS.map((l) => `<th>${esc(l.label.toUpperCase())}</th>`).join("")}<th>TOTAL</th><th>DIFF</th><th>NOTE</th></tr>`;
+  const w = window.open("", "_blank");
+  if (!w) return;
+  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Stock Status Report ${esc(detail.auditDate)}</title>
+<style>body{font-family:Arial,sans-serif;font-size:11px;margin:16px}h2{margin:0 0 8px;font-size:15px}table{border-collapse:collapse;width:100%}
+th,td{border:1px solid #333;padding:3px 5px;vertical-align:top}th{background:#eee}.n{text-align:right}tr.b td{font-weight:bold;background:#f3f3f3}tr.c td{font-weight:bold}</style></head>
+<body><h2>Stock Status Report ${esc(KIND_LABEL[detail.kind] || "")} &nbsp; ${esc(detail.auditDate)}</h2><table><thead>${head}</thead><tbody>${body}</tbody></table>
+<script>window.onload=function(){window.print()}</script></body></html>`);
+  w.document.close();
+}
 
 export default function InventoryAuditPage() {
   const queryClient = useQueryClient();
@@ -31,6 +76,7 @@ export default function InventoryAuditPage() {
   const isAdmin = !!state?.isAdmin;
   const today = state?.todayAudit;
   const todayMobile = state?.todayMobileAudit;
+  const todayElectronic = state?.todayElectronicAudit;
 
   const { data: audits = [], isLoading } = useQuery({
     queryKey: ["audits"],
@@ -44,7 +90,8 @@ export default function InventoryAuditPage() {
   // ── Live audit workspace ────────────────────────────────────────────────
   const [open, setOpen] = useState(false);
   const [audit, setAudit] = useState<any | null>(null);
-  const [draft, setDraft] = useState<Record<string, { physical?: string; condition?: string }>>({});
+  // What is being typed for a product: its count at each place (Display, Godam, ...) and a note.
+  const [draft, setDraft] = useState<Record<string, { loc?: Record<string, string>; note?: string }>>({});
   const [search, setSearch] = useState("");
   const [view, setView] = useState<"all" | "pending" | "mismatch">("pending");
   const [limit, setLimit] = useState(PAGE_SIZE);
@@ -60,7 +107,7 @@ export default function InventoryAuditPage() {
     if (json.success) setAudit(json.data);
   };
 
-  const startAudit = async (kind: "all" | "mobile" = "all") => {
+  const startAudit = async (kind: AuditKindUI = "electronic") => {
     setBusy(true);
     try {
       const itemsJson = await (await fetch(`/api/items?warehouse=${encodeURIComponent(activeLocation?.name || "")}`)).json();
@@ -106,33 +153,47 @@ export default function InventoryAuditPage() {
     auditLive
   );
 
-  const saveCount = async (pid: string, physicalStr: string | undefined, condition: string | undefined) => {
+  // Save one product: its count at every place (a blank box is 0) and the note. The physical count is their sum.
+  const saveCount = async (pid: string) => {
     const item = audit.items.find((i: any) => i.productId === pid);
-    const physical = physicalStr !== undefined && physicalStr !== "" ? Number(physicalStr) : item.counted ? item.physicalStock : NaN;
-    if (!Number.isInteger(physical) || physical < 0) {
-      if (physicalStr !== undefined && physicalStr !== "") toast.error("Enter a whole number, 0 or more.");
-      return;
+    const d = draftRef.current[pid];
+    if (!item || !d) return;
+    const saved = item.locations || {};
+    const locations: Record<string, number> = {};
+    for (const { key } of AUDIT_LOCATIONS) {
+      const typed = d.loc?.[key];
+      const v = typed !== undefined ? typed : saved[key] !== undefined ? String(saved[key]) : "";
+      const n = v === "" ? 0 : Number(v);
+      if (!Number.isInteger(n) || n < 0) {
+        toast.error("Enter a whole number, 0 or more.");
+        return;
+      }
+      locations[key] = n;
     }
-    const cond = condition ?? item.condition ?? "Good";
-    if (item.counted && item.physicalStock === physical && item.condition === cond) {
-      setDraft((d) => { const n = { ...d }; delete n[pid]; return n; });
+    const physical = Object.values(locations).reduce((t, n) => t + n, 0);
+    const note = d.note !== undefined ? d.note : item.remarks || "";
+    const same =
+      item.counted && item.physicalStock === physical && (item.remarks || "") === note &&
+      AUDIT_LOCATIONS.every(({ key }) => (Number(saved[key]) || 0) === locations[key]);
+    if (same) {
+      setDraft((x) => { const n = { ...x }; delete n[pid]; return n; });
       return;
     }
     try {
       const res = await fetch("/api/inventory/audit", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "count", auditId: audit._id, counts: [{ productId: pid, physicalStock: physical, condition: cond }] }),
+        body: JSON.stringify({ action: "count", auditId: audit._id, counts: [{ productId: pid, locations, remarks: note, condition: item.condition || "Good" }] }),
       });
       const json = await res.json();
       if (!json.success) throw new Error(json.error || "Could not save the count");
       setAudit((cur: any) => ({
         ...cur,
         items: cur.items.map((i: any) =>
-          i.productId === pid ? { ...i, physicalStock: physical, difference: physical - i.expectedStock, condition: cond, counted: true, countedBy: "You" } : i
+          i.productId === pid ? { ...i, locations, physicalStock: physical, difference: physical - i.expectedStock, remarks: note, counted: true, countedBy: "You" } : i
         ),
       }));
-      setDraft((d) => { const n = { ...d }; delete n[pid]; return n; });
+      setDraft((x) => { const n = { ...x }; delete n[pid]; return n; });
       queryClient.invalidateQueries({ queryKey: ["auditPending"] });
     } catch (e: any) {
       toast.error(e.message);
@@ -177,8 +238,19 @@ export default function InventoryAuditPage() {
       if (abrand !== "all" && (String(i.brand || "").trim().toLowerCase() || "unbranded") !== abrand) return false;
       if (acat !== "all" && String(i.category || "General").toLowerCase() !== acat) return false;
       return !q || `${i.productName} ${i.vpCode} ${i.category} ${i.brand || ""}`.toLowerCase().includes(q);
-    });
+    }).sort(byBrandCat);
   }, [audit, search, view, abrand, acat]);
+  // System stock of each brand and of each brand's category (the bold rows of the paper report).
+  const groupTotals = useMemo(() => {
+    const brand = new Map<string, number>();
+    const cat = new Map<string, number>();
+    for (const i of audit?.items || []) {
+      brand.set(brandOf(i), (brand.get(brandOf(i)) || 0) + (Number(i.expectedStock) || 0));
+      const k = `${brandOf(i)}|${catOf(i)}`;
+      cat.set(k, (cat.get(k) || 0) + (Number(i.expectedStock) || 0));
+    }
+    return { brand, cat };
+  }, [audit]);
 
   // Brand and category chips with how many of their products are counted.
   const brandChips = useMemo(() => {
@@ -228,6 +300,12 @@ export default function InventoryAuditPage() {
     } else if (report === "mobile" && todayMobile?._id && todayMobile.status !== "In Progress") {
       reportOpened.current = true;
       openDetail(String(todayMobile._id));
+    } else if (report === "electronic" && todayElectronic?._id && todayElectronic.status !== "In Progress") {
+      reportOpened.current = true;
+      openDetail(String(todayElectronic._id));
+    } else if (params.get("start") === "electronic" && canAudit) {
+      reportOpened.current = true;
+      startAudit("electronic");
     } else if (params.get("start") === "all" && canAudit) {
       reportOpened.current = true;
       startAudit("all");
@@ -239,7 +317,7 @@ export default function InventoryAuditPage() {
     }
     window.history.replaceState(null, "", window.location.pathname);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state, today?._id, today?.status, todayMobile?._id, todayMobile?.status, canAudit]);
+  }, [state, today?._id, today?.status, todayMobile?._id, todayMobile?.status, todayElectronic?._id, todayElectronic?.status, canAudit]);
 
   // ── Admin: who can audit ────────────────────────────────────────────────
   const [accessOpen, setAccessOpen] = useState(false);
@@ -282,11 +360,16 @@ export default function InventoryAuditPage() {
             <div className="text-xs">
               <p className="font-black text-slate-900 uppercase tracking-wide">Today&apos;s audit</p>
               <p className="text-slate-600">
-                {!today
-                  ? "Not started yet."
-                  : today.status === "In Progress"
-                    ? `In progress — ${today.counted}/${today.total} counted · started by ${today.auditor}`
-                    : `${today.status} — finished by ${today.completedBy || today.auditor}${today.completionTime ? ` at ${today.completionTime}` : ""}`}
+                {[["Electronic", todayElectronic], ["Mobile", todayMobile], ...(today ? [["All products", today]] : [])].map(([label, a]: any) => (
+                  <span key={label} className="block">
+                    <b>{label}:</b>{" "}
+                    {!a
+                      ? "not started yet."
+                      : a.status === "In Progress"
+                        ? `in progress — ${a.counted}/${a.total} counted · started by ${a.auditor}`
+                        : `${a.status} — finished by ${a.completedBy || a.auditor}${a.completionTime ? ` at ${a.completionTime}` : ""}`}
+                  </span>
+                ))}
               </p>
             </div>
           </div>
@@ -306,7 +389,7 @@ export default function InventoryAuditPage() {
               subtitle={`${audits.length} audit records`}
               data={audits.map((a: any) => ({
                 "Audit Date": a.auditDate,
-                Type: a.kind === "mobile" ? "Mobile" : "All products",
+                Type: KIND_LABEL[a.kind] || "All products",
                 Auditor: a.auditor,
                 "Finished By": a.completedBy || "",
                 Location: a.warehouse || "",
@@ -329,9 +412,20 @@ export default function InventoryAuditPage() {
                 {todayMobile ? `Continue Mobile Audit (${todayMobile.counted}/${todayMobile.total})` : "Start Mobile Audit"}
               </Button>
             )}
-            {canAudit && (!today || today.status === "In Progress") && (
-              <Button onClick={() => startAudit("all")} disabled={busy} className="bg-[#3F63AD] hover:bg-[#2E4F95] text-white text-xs font-bold shadow-sm">
-                <ClipboardCheck className="w-3.5 h-3.5 mr-1.5" /> {today ? "Continue Live Audit" : "Start Live Audit"}
+            {todayElectronic && todayElectronic.status !== "In Progress" && (
+              <Button variant="outline" onClick={() => openDetail(String(todayElectronic._id))} className="text-xs font-bold">
+                <Tv className="w-3.5 h-3.5 mr-1.5" /> Electronic report
+              </Button>
+            )}
+            {canAudit && (!todayElectronic || todayElectronic.status === "In Progress") && (
+              <Button onClick={() => startAudit("electronic")} disabled={busy} className="bg-[#3F63AD] hover:bg-[#2E4F95] text-white text-xs font-bold shadow-sm">
+                <Tv className="w-3.5 h-3.5 mr-1.5" /> {todayElectronic ? `Continue Electronic Audit (${todayElectronic.counted}/${todayElectronic.total})` : "Start Electronic Audit"}
+              </Button>
+            )}
+            {/* An older-style full audit already started today can still be finished. */}
+            {canAudit && today?.status === "In Progress" && (
+              <Button variant="outline" onClick={() => startAudit("all")} disabled={busy} className="text-xs font-bold">
+                <ClipboardCheck className="w-3.5 h-3.5 mr-1.5" /> Continue All-products Audit
               </Button>
             )}
           </div>
@@ -360,7 +454,7 @@ export default function InventoryAuditPage() {
                 ) : (
                   audits.map((a: any) => (
                     <tr key={a._id} onClick={() => openDetail(a._id)} className="hover:bg-slate-50 cursor-pointer" title="Click to see every product">
-                      <td className="p-3 font-mono font-bold text-slate-900">{a.auditDate}{a.kind === "mobile" && <Badge className="ml-2 bg-indigo-100 text-indigo-800 text-[10px]">Mobile</Badge>}</td>
+                      <td className="p-3 font-mono font-bold text-slate-900">{a.auditDate}{a.kind === "mobile" && <Badge className="ml-2 bg-indigo-100 text-indigo-800 text-[10px]">Mobile</Badge>}{a.kind === "electronic" && <Badge className="ml-2 bg-sky-100 text-sky-800 text-[10px]">Electronic</Badge>}</td>
                       <td className="p-3 font-semibold text-slate-700">{a.auditor}{a.completedBy && a.completedBy !== a.auditor ? ` → ${a.completedBy}` : ""}</td>
                       <td className="p-3 text-right font-mono">{a.status === "In Progress" || (a.counted > 0 && a.counted < a.total) ? `${a.counted}/${a.total}` : a.total ? `${a.total}` : "—"}</td>
                       <td className="p-3 text-right font-mono font-bold">{a.totalExpected}</td>
@@ -383,10 +477,10 @@ export default function InventoryAuditPage() {
 
       {/* LIVE AUDIT WORKSPACE */}
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-w-4xl max-h-[92vh] overflow-y-auto p-5 rounded-2xl">
+        <DialogContent className="max-w-6xl max-h-[92vh] overflow-y-auto p-5 rounded-2xl">
           <DialogHeader>
             <DialogTitle className="text-base font-bold flex items-center gap-2">
-              <ClipboardCheck className="w-4 h-4 text-[#3F63AD]" /> {audit?.kind === "mobile" ? "Mobile Live Audit" : "Live Audit"} — {audit?.auditDate}
+              <ClipboardCheck className="w-4 h-4 text-[#3F63AD]" /> {audit?.kind === "mobile" ? "Mobile Audit" : audit?.kind === "electronic" ? "Electronic Audit" : "Live Audit"} — {audit?.auditDate}
             </DialogTitle>
           </DialogHeader>
           {audit && (
@@ -437,71 +531,99 @@ export default function InventoryAuditPage() {
                 )}
               </div>
 
-              <div className="border rounded-xl overflow-hidden max-h-[48vh] overflow-y-auto">
-                <table className="w-full text-xs text-left">
-                  <thead className="bg-slate-100 border-b text-slate-700 uppercase font-bold sticky top-0">
+              <p className="text-[11px] text-slate-500">
+                Type how many pieces are at each place (a blank box is 0); the total is compared with the system stock. Not Billed = sold but the bill is not made yet.
+              </p>
+              <div className="border rounded-xl overflow-auto max-h-[48vh]">
+                <table className="w-full min-w-[860px] text-xs text-left">
+                  <thead className="bg-slate-100 border-b text-slate-700 uppercase font-bold sticky top-0 z-10">
                     <tr>
-                      <th className="p-2">Product</th>
-                      <th className="p-2 text-center w-20">System</th>
-                      <th className="p-2 text-center w-28">Physical</th>
-                      <th className="p-2 text-center w-20">Diff</th>
-                      <th className="p-2 w-28">Condition</th>
+                      <th className="p-2">Description</th>
+                      <th className="p-2 text-center w-14">Qty</th>
+                      {AUDIT_LOCATIONS.map((l) => (
+                        <th key={l.key} className="p-2 text-center w-20">{l.label}</th>
+                      ))}
+                      <th className="p-2 text-center w-14">Total</th>
+                      <th className="p-2 text-center w-14">Diff</th>
+                      <th className="p-2 w-36">Note</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {rows.length === 0 && (
-                      <tr><td colSpan={5} className="p-6 text-center text-slate-500">{view === "pending" ? "Everything is counted." : "Nothing to show."}</td></tr>
+                      <tr><td colSpan={AUDIT_LOCATIONS.length + 5} className="p-6 text-center text-slate-500">{view === "pending" ? "Everything is counted." : "Nothing to show."}</td></tr>
                     )}
-                    {rows.slice(0, limit).map((i: any) => {
+                    {rows.slice(0, limit).map((i: any, idx: number, shownRows: any[]) => {
                       const d = draft[i.productId];
-                      const shown = d?.physical ?? (i.counted ? String(i.physicalStock) : "");
-                      const diff = i.counted ? i.difference : null;
+                      const saved = i.locations || {};
+                      const valueAt = (key: string) => d?.loc?.[key] ?? (saved[key] ? String(saved[key]) : "");
+                      const typedTotal = AUDIT_LOCATIONS.reduce((t, { key }) => t + (Number(valueAt(key)) || 0), 0);
+                      const total = d ? typedTotal : i.counted ? i.physicalStock : null;
+                      const diff = d ? typedTotal - i.expectedStock : i.counted ? i.difference : null;
+                      const prev = shownRows[idx - 1];
+                      const newBrand = !prev || brandOf(prev) !== brandOf(i);
+                      const newCat = newBrand || catOf(prev) !== catOf(i);
+                      const leave = (e: React.FocusEvent<HTMLTableRowElement>) => {
+                        // Saved when the cursor leaves the product's row (so moving between its boxes does not save each one).
+                        if (d && !e.currentTarget.contains(e.relatedTarget as Node)) saveCount(i.productId);
+                      };
                       return (
-                        <tr key={i.productId} className={diff ? "bg-red-50/40" : i.counted ? "bg-emerald-50/30" : ""}>
-                          <td className="p-2">
-                            <p className="font-bold text-slate-900 flex items-center gap-1">
-                              {i.counted && <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" />}{" "}
-                              <button type="button" onClick={() => setHistoryOf({ id: i.productId, vpCode: i.vpCode, name: i.productName })} className="text-left underline decoration-dotted decoration-slate-300 hover:text-[#3F63AD]" title="See this product's full history">
-                                {i.productName}
-                              </button>
-                            </p>
-                            <span className="font-mono text-[10px] text-blue-600">VP: {i.vpCode}</span>
-                            {i.counted && i.countedBy && <span className="text-[10px] text-slate-400"> · {i.countedBy}</span>}
-                          </td>
-                          <td className="p-2 text-center font-mono font-bold text-slate-700">{i.expectedStock}</td>
-                          <td className="p-2 text-center">
-                            <Input
-                              type="number"
-                              min="0"
-                              inputMode="numeric"
-                              disabled={audit.status !== "In Progress"}
-                              value={shown}
-                              onChange={(e) => setDraft((x) => ({ ...x, [i.productId]: { ...x[i.productId], physical: e.target.value } }))}
-                              onBlur={() => d?.physical !== undefined && saveCount(i.productId, d.physical, d.condition)}
-                              onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
-                              className="h-7 w-20 mx-auto text-center font-bold bg-white border-slate-300"
-                            />
-                          </td>
-                          <td className="p-2 text-center font-mono font-bold">
-                            {diff === null ? <span className="text-slate-300">—</span> : diff === 0 ? <span className="text-emerald-700">0</span> : <span className="text-red-600">{diff > 0 ? `+${diff}` : diff}</span>}
-                          </td>
-                          <td className="p-2">
-                            <Select
-                              value={d?.condition ?? i.condition ?? "Good"}
-                              onValueChange={(val) => {
-                                if (i.counted) saveCount(i.productId, undefined, val);
-                                else setDraft((x) => ({ ...x, [i.productId]: { ...x[i.productId], condition: val } }));
-                              }}
-                            >
-                              <SelectTrigger className="h-7 text-xs bg-white"><SelectValue /></SelectTrigger>
-                              <SelectContent>
-                                <SelectItem value="Good">Good</SelectItem>
-                                <SelectItem value="Damaged">Damaged</SelectItem>
-                                <SelectItem value="Missing">Missing</SelectItem>
-                              </SelectContent>
-                            </Select>
-                          </td>
-                        </tr>
+                        <React.Fragment key={i.productId}>
+                          {newBrand && (
+                            <tr className="bg-slate-200/70 font-black text-slate-900">
+                              <td className="p-2 uppercase">{brandOf(i)}</td>
+                              <td className="p-2 text-center font-mono">{groupTotals.brand.get(brandOf(i)) || 0}</td>
+                              <td colSpan={AUDIT_LOCATIONS.length + 3} />
+                            </tr>
+                          )}
+                          {newCat && (
+                            <tr className="bg-slate-50 font-bold text-slate-700">
+                              <td className="p-2 pl-4">{catOf(i)}</td>
+                              <td className="p-2 text-center font-mono">{groupTotals.cat.get(`${brandOf(i)}|${catOf(i)}`) || 0}</td>
+                              <td colSpan={AUDIT_LOCATIONS.length + 3} />
+                            </tr>
+                          )}
+                          <tr className={diff ? "bg-red-50/40" : i.counted ? "bg-emerald-50/30" : ""} onBlur={leave}>
+                            <td className="p-2">
+                              <p className="font-bold text-slate-900 flex items-center gap-1">
+                                {i.counted && <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" />}{" "}
+                                <button type="button" onClick={() => setHistoryOf({ id: i.productId, vpCode: i.vpCode, name: i.productName })} className="text-left underline decoration-dotted decoration-slate-300 hover:text-[#3F63AD]" title="See this product's full history">
+                                  {i.productName}
+                                </button>
+                              </p>
+                              <span className="font-mono text-[10px] text-blue-600">VP: {i.vpCode}</span>
+                              {i.counted && i.countedBy && <span className="text-[10px] text-slate-400"> · {i.countedBy}</span>}
+                            </td>
+                            <td className="p-2 text-center font-mono font-bold text-slate-700">{i.expectedStock}</td>
+                            {AUDIT_LOCATIONS.map(({ key }) => (
+                              <td key={key} className="p-1 text-center">
+                                <Input
+                                  type="number"
+                                  min="0"
+                                  inputMode="numeric"
+                                  disabled={audit.status !== "In Progress"}
+                                  value={valueAt(key)}
+                                  onChange={(e) => setDraft((x) => ({ ...x, [i.productId]: { ...x[i.productId], loc: { ...x[i.productId]?.loc, [key]: e.target.value } } }))}
+                                  onKeyDown={(e) => e.key === "Enter" && saveCount(i.productId)}
+                                  className="h-7 w-16 mx-auto text-center font-bold bg-white border-slate-300 px-1"
+                                />
+                              </td>
+                            ))}
+                            <td className="p-2 text-center font-mono font-black text-slate-900">{total === null ? <span className="text-slate-300">—</span> : total}</td>
+                            <td className="p-2 text-center font-mono font-bold">
+                              {diff === null ? <span className="text-slate-300">—</span> : diff === 0 ? <span className="text-emerald-700">0</span> : <span className="text-red-600">{diff > 0 ? `+${diff}` : diff}</span>}
+                            </td>
+                            <td className="p-1">
+                              <Input
+                                disabled={audit.status !== "In Progress"}
+                                value={d?.note ?? i.remarks ?? ""}
+                                placeholder="e.g. bill not done"
+                                onChange={(e) => setDraft((x) => ({ ...x, [i.productId]: { ...x[i.productId], note: e.target.value } }))}
+                                onKeyDown={(e) => e.key === "Enter" && saveCount(i.productId)}
+                                className="h-7 text-[11px] bg-white border-slate-300"
+                              />
+                            </td>
+                          </tr>
+                        </React.Fragment>
                       );
                     })}
                   </tbody>
@@ -517,7 +639,7 @@ export default function InventoryAuditPage() {
           <DialogFooter className="mt-3">
             <Button variant="ghost" onClick={() => setOpen(false)}>Close (progress is saved)</Button>
             <Button onClick={finalize} disabled={busy || !audit || counted < total || audit?.status !== "In Progress"} className="bg-[#3F63AD] text-white font-bold" title={counted < total ? "Count every product first" : ""}>
-              Finalise Daily Audit
+              Finish audit
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -525,9 +647,9 @@ export default function InventoryAuditPage() {
 
       {/* PAST AUDIT DETAIL */}
       <Dialog open={!!detail} onOpenChange={(o) => !o && setDetail(null)}>
-        <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="max-w-6xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>{detail?.kind === "mobile" ? "Mobile audit" : "Audit"} {detail?.auditDate} — {detail?.status}</DialogTitle>
+            <DialogTitle>{KIND_LABEL[detail?.kind] || "All products"} audit {detail?.auditDate} — {detail?.status}</DialogTitle>
           </DialogHeader>
           {detail && (
             <div className="space-y-2 text-xs">
@@ -535,27 +657,79 @@ export default function InventoryAuditPage() {
               <ExportMenu
                 title={`Audit ${detail.auditDate}`}
                 subtitle={`${detail.items.length} products`}
-                data={detail.items.map((i: any) => ({ Product: i.productName, "VP Code": i.vpCode, System: i.expectedStock, Physical: i.counted === false ? "" : i.physicalStock, Difference: i.counted === false ? "" : i.difference, Condition: i.condition, "Counted By": i.countedBy || "", Remarks: i.remarks || "" }))}
-                filename={`audit-${detail.auditDate}`}
+                data={[...detail.items].sort(byBrandCat).map((i: any) => ({
+                  Brand: brandOf(i),
+                  Category: catOf(i),
+                  Description: i.productName,
+                  "VP Code": i.vpCode,
+                  Qty: i.expectedStock,
+                  ...Object.fromEntries(AUDIT_LOCATIONS.map((l) => [l.label, i.locations?.[l.key] ?? ""])),
+                  Total: i.counted === false ? "" : i.physicalStock,
+                  Difference: i.counted === false ? "" : i.difference,
+                  Note: i.remarks || "",
+                  "Counted By": i.countedBy || "",
+                }))}
+                filename={`audit-${detail.kind || "all"}-${detail.auditDate}`}
               />
-              <div className="border rounded-lg overflow-hidden">
-                <table className="w-full">
-                  <thead className="bg-slate-50 text-[10px] uppercase text-slate-600"><tr><th className="p-2 text-left">Product</th><th className="p-2">System</th><th className="p-2">Physical</th><th className="p-2">Diff</th><th className="p-2 text-left">By</th></tr></thead>
+              <Button size="sm" variant="outline" onClick={() => printAudit(detail)} className="h-8 text-xs font-bold">
+                <Printer className="w-3.5 h-3.5 mr-1.5" /> Print (Stock Status Report)
+              </Button>
+              <div className="border rounded-lg overflow-auto">
+                <table className="w-full min-w-[820px]">
+                  <thead className="bg-slate-50 text-[10px] uppercase text-slate-600">
+                    <tr>
+                      <th className="p-2 text-left">Description</th>
+                      <th className="p-2">Qty</th>
+                      {AUDIT_LOCATIONS.map((l) => (
+                        <th key={l.key} className="p-2">{l.label}</th>
+                      ))}
+                      <th className="p-2">Total</th>
+                      <th className="p-2">Diff</th>
+                      <th className="p-2 text-left">Note</th>
+                      <th className="p-2 text-left">By</th>
+                    </tr>
+                  </thead>
                   <tbody className="divide-y">
-                    {[...detail.items].sort((a: any, b: any) => Math.abs(b.difference) - Math.abs(a.difference)).map((i: any) => (
-                      <tr key={i.productId} className={i.difference ? "bg-red-50/40" : ""}>
-                        <td className="p-2">
-                          <button type="button" onClick={() => setHistoryOf({ id: i.productId, vpCode: i.vpCode, name: i.productName })} className="text-left underline decoration-dotted decoration-slate-300 hover:text-[#3F63AD]" title="See this product's full history">
-                            {i.productName}
-                          </button>{" "}
-                          <span className="font-mono text-[10px] text-blue-600">{i.vpCode}</span>
-                        </td>
-                        <td className="p-2 text-center font-mono">{i.expectedStock}</td>
-                        <td className="p-2 text-center font-mono">{i.counted === false ? "—" : i.physicalStock}</td>
-                        <td className="p-2 text-center font-mono font-bold">{i.difference || 0}</td>
-                        <td className="p-2 text-slate-500">{i.countedBy || ""}</td>
-                      </tr>
-                    ))}
+                    {[...detail.items].sort(byBrandCat).map((i: any, idx: number, list: any[]) => {
+                      const prev = list[idx - 1];
+                      const newBrand = !prev || brandOf(prev) !== brandOf(i);
+                      const newCat = newBrand || catOf(prev) !== catOf(i);
+                      const sumOf = (f: (x: any) => boolean) => list.filter(f).reduce((t, x) => t + (Number(x.expectedStock) || 0), 0);
+                      return (
+                        <React.Fragment key={i.productId}>
+                          {newBrand && (
+                            <tr className="bg-slate-200/70 font-black text-slate-900">
+                              <td className="p-2 uppercase">{brandOf(i)}</td>
+                              <td className="p-2 text-center font-mono">{sumOf((x) => brandOf(x) === brandOf(i))}</td>
+                              <td colSpan={AUDIT_LOCATIONS.length + 4} />
+                            </tr>
+                          )}
+                          {newCat && (
+                            <tr className="bg-slate-50 font-bold text-slate-700">
+                              <td className="p-2 pl-4">{catOf(i)}</td>
+                              <td className="p-2 text-center font-mono">{sumOf((x) => brandOf(x) === brandOf(i) && catOf(x) === catOf(i))}</td>
+                              <td colSpan={AUDIT_LOCATIONS.length + 4} />
+                            </tr>
+                          )}
+                          <tr className={i.difference ? "bg-red-50/40" : ""}>
+                            <td className="p-2">
+                              <button type="button" onClick={() => setHistoryOf({ id: i.productId, vpCode: i.vpCode, name: i.productName })} className="text-left underline decoration-dotted decoration-slate-300 hover:text-[#3F63AD]" title="See this product's full history">
+                                {i.productName}
+                              </button>{" "}
+                              <span className="font-mono text-[10px] text-blue-600">{i.vpCode}</span>
+                            </td>
+                            <td className="p-2 text-center font-mono">{i.expectedStock}</td>
+                            {AUDIT_LOCATIONS.map(({ key }) => (
+                              <td key={key} className="p-2 text-center font-mono">{i.locations?.[key] ? i.locations[key] : ""}</td>
+                            ))}
+                            <td className="p-2 text-center font-mono font-bold">{i.counted === false ? "—" : i.physicalStock}</td>
+                            <td className="p-2 text-center font-mono font-bold">{i.difference || 0}</td>
+                            <td className="p-2 text-slate-600">{i.remarks || ""}</td>
+                            <td className="p-2 text-slate-500">{i.countedBy || ""}</td>
+                          </tr>
+                        </React.Fragment>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>

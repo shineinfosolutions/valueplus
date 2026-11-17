@@ -15,7 +15,7 @@ import SerialNumber from "@/models/SerialNumber";
 import StockOrderRequest from "@/models/StockOrderRequest";
 import SupplierStockItem from "@/models/SupplierStockItem";
 import SupplierStockUpload from "@/models/SupplierStockUpload";
-import { escapeRegex, findDocs, findOneDoc, ne, regexFilter, sqlAll, specOf, rowToDoc, useDb } from "./d1-doc";
+import { escapeRegex, findDocs, findOneDoc, regexFilter, sqlAll, specOf, rowToDoc, useDb } from "./d1-doc";
 import { read } from "./types";
 
 const newestFirst = (collection: string, model: any) =>
@@ -27,8 +27,9 @@ const newestFirst = (collection: string, model: any) =>
     d1: async (_a, db) => findDocs(useDb(db), collection, { orderBy: "createdAt DESC, id" }),
   });
 
-/** Today's audit of one kind (app/api/inventory/audit/route.ts kindFilter). */
-const kindFilter = (kind: string) => (kind === "mobile" ? { kind: "mobile" } : { kind: { $ne: "mobile" } });
+/** Today's audit of one kind (app/api/inventory/audit/route.ts kindFilter): "mobile", "electronic", or the older full audit. */
+const kindFilter = (kind: string) =>
+  kind === "mobile" || kind === "electronic" ? { kind } : { kind: { $nin: ["mobile", "electronic"] } };
 
 /** Collections the product ledger reads whole with the raw driver. */
 const MOVEMENT_COLLECTIONS = ["stock_adjustments", "stock_returns", "stock_journals", "stocktransfers"] as const;
@@ -70,7 +71,7 @@ export const INVENTORY_READS = {
     d1: async ({ collection }, db) => findDocs(useDb(db), collection, { orderBy: "id" }),
   }),
 
-  /** GET /api/inventory/audit?checkPending=true (and POST start) — today's newest audit of a kind ("all" / "mobile"). */
+  /** GET /api/inventory/audit?checkPending=true (and POST start) — today's newest audit of a kind ("all" / "mobile" / "electronic"). */
   "inventoryAudits.forDay": read<{ date: string; kind: string }>({
     mongo: async ({ date, kind }) => {
       await connectToDatabase();
@@ -78,8 +79,11 @@ export const INVENTORY_READS = {
     },
     d1: async ({ date, kind }, db) =>
       findOneDoc(useDb(db), "inventory_audits", {
-        where: kind === "mobile" ? "auditDate = ? AND kind = ?" : `auditDate = ? AND ${ne("kind")}`,
-        params: [date, "mobile"],
+        where:
+          kind === "mobile" || kind === "electronic"
+            ? "auditDate = ? AND kind = ?"
+            : "auditDate = ? AND (kind IS NULL OR kind NOT IN ('mobile', 'electronic'))",
+        params: kind === "mobile" || kind === "electronic" ? [date, kind] : [date],
         orderBy: "createdAt DESC, id",
       }),
   }),

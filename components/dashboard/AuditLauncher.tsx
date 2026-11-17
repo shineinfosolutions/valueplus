@@ -3,12 +3,12 @@
 import React, { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { ClipboardCheck, Smartphone, Package, ArrowRight, CheckCircle2 } from "lucide-react";
+import { ClipboardCheck, Smartphone, Tv, ArrowRight, CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 /**
- * One small Audit button on the dashboard (under Profit & Loss). It asks "Mobile or All products?" and opens that
+ * One small Audit button on the dashboard (under Profit & Loss). It asks "Mobile or Electronic?" and opens that
  * audit: starting it, carrying on with it, or its report once it is finished. Shown to whoever may run the audit.
  */
 export function AuditLauncher() {
@@ -26,15 +26,14 @@ export function AuditLauncher() {
     if (a.status === "In Progress") return { text: `${a.counted} of ${a.total} counted`, done: false, go: "Continue" };
     return { text: a.status === "Discrepancy Found" ? "Finished, with differences" : "Finished, all matched", done: true, go: "Report" };
   };
-  const all = describe(data.todayAudit, "");
+  const elec = describe(data.todayElectronicAudit, "electronic");
   const mob = describe(data.todayMobileAudit, "mobile");
-  const running = [data.todayAudit, data.todayMobileAudit].filter((a: any) => a?.status === "In Progress").length;
+  const running = [data.todayAudit, data.todayMobileAudit, data.todayElectronicAudit].filter((a: any) => a?.status === "In Progress").length;
 
-  const choose = (kind: "mobile" | "all") => {
+  const choose = (kind: "mobile" | "electronic") => {
     setOpen(false);
-    const d = kind === "mobile" ? mob : all;
-    if (d.done) router.push(kind === "mobile" ? "/inventory/audit?report=mobile" : "/inventory/audit?report=today");
-    else router.push(kind === "mobile" ? "/inventory/audit?start=mobile" : "/inventory/audit?start=all");
+    const d = kind === "mobile" ? mob : elec;
+    router.push(d.done ? `/inventory/audit?report=${kind}` : `/inventory/audit?start=${kind}`);
   };
 
   return (
@@ -46,7 +45,7 @@ export function AuditLauncher() {
           </div>
           <div className="min-w-0">
             <p className="text-sm font-black leading-tight text-slate-900">Stock Audit</p>
-            <p className="truncate text-[11px] text-slate-500">{running > 0 ? `${running} audit${running === 1 ? "" : "s"} in progress today` : "Count the stock: mobiles or all products"}</p>
+            <p className="truncate text-[11px] text-slate-500">{running > 0 ? `${running} audit${running === 1 ? "" : "s"} in progress today` : "Count the stock: mobiles or electronics"}</p>
           </div>
         </div>
         <Button size="sm" onClick={() => setOpen(true)} className="h-8 shrink-0 bg-[#3F63AD] text-xs font-bold text-white hover:bg-[#2E4F95]">
@@ -63,7 +62,7 @@ export function AuditLauncher() {
           <div className="space-y-2">
             {([
               { key: "mobile" as const, label: "Mobile audit", sub: "Phones only", icon: Smartphone, d: mob, tone: "border-indigo-300 bg-indigo-50/60" },
-              { key: "all" as const, label: "All products audit", sub: "Every product", icon: Package, d: all, tone: "border-amber-300 bg-amber-50/60" },
+              { key: "electronic" as const, label: "Electronic audit", sub: "Every product except mobiles", icon: Tv, d: elec, tone: "border-amber-300 bg-amber-50/60" },
             ]).map((o) => (
               <button key={o.key} type="button" onClick={() => choose(o.key)} className={`flex w-full items-center gap-3 rounded-xl border p-3 text-left transition hover:shadow-md ${o.tone}`}>
                 <o.icon className="h-6 w-6 shrink-0 text-slate-700" />
