@@ -33,15 +33,30 @@ function Bar2({ pct, tone }: { pct: number | null; tone: string }) {
 }
 
 /** One target: the figures, a graph of sale by day against the target, the other products sold, the incentive. */
+/** A bill number that opens the invoice in a new tab. */
+const BillLink = ({ no }: { no: string }) => (
+  <a href={`/invoice?billid=${encodeURIComponent(no)}`} target="_blank" rel="noopener noreferrer" className="font-mono font-bold text-[#30539C] hover:underline" title="Open the invoice">
+    {no}
+  </a>
+);
+
 function TargetCard({ t }: { t: any }) {
   const r = t.report;
+  // The bills behind the figures: all of them ("bills on target"), or one day's (a click on the graph).
+  const [billsOpen, setBillsOpen] = useState(false);
+  const [day, setDay] = useState<string | null>(null);
+  const shownBills = (r.bills || []).filter((b: any) => !day || b.date === day);
+  const openDay = (d: string | null) => {
+    setDay(d);
+    setBillsOpen(true);
+  };
   const name = [r.target.brand, r.target.product].filter(Boolean).join(" · ") || "All products";
   // Running total by day, for the line against the target.
   const chart = useMemo(() => {
     let run = 0;
     return (r.byDay || []).map((d: any) => {
       run += d.amount;
-      return { day: dayLabel(d.date), sale: d.amount, total: Math.round(run), units: d.qty };
+      return { date: d.date, day: dayLabel(d.date), sale: d.amount, total: Math.round(run), units: d.qty };
     });
   }, [r.byDay]);
   const done = (r.percent.amount ?? 100) >= 100 && (r.percent.qty ?? 100) >= 100;
@@ -91,13 +106,21 @@ function TargetCard({ t }: { t: any }) {
       </div>
 
       <div className="flex flex-wrap gap-2 text-[11px]">
-        <span className="rounded-full bg-slate-100 px-2.5 py-1 font-semibold text-slate-700">{r.achieved.bills} bills on target</span>
+        <button
+          type="button"
+          onClick={() => openDay(null)}
+          className="rounded-full bg-slate-100 px-2.5 py-1 font-semibold text-[#30539C] underline decoration-dotted hover:bg-slate-200"
+          title="See every bill"
+        >
+          {r.achieved.bills} bills on target
+        </button>
         <span className="rounded-full bg-amber-50 border border-amber-200 px-2.5 py-1 font-bold text-amber-800 flex items-center gap-1">
           <Award className="w-3 h-3" /> Incentive in this period: {formatCurrency(r.incentive)}
         </span>
       </div>
 
       {/* Sale by day, and the running total against the target */}
+      {chart.length > 0 && <p className="text-[10px] text-slate-400">Click a day&apos;s bar to see that day&apos;s bills.</p>}
       <div className="h-56 w-full">
         {chart.length === 0 ? (
           <p className="h-full flex items-center justify-center text-xs text-slate-400 border rounded-xl">No sale on this target yet.</p>
@@ -108,7 +131,16 @@ function TargetCard({ t }: { t: any }) {
               <XAxis dataKey="day" tick={{ fontSize: 10 }} />
               <YAxis tick={{ fontSize: 10 }} tickFormatter={(v) => (v >= 100000 ? `${(v / 100000).toFixed(1)}L` : v >= 1000 ? `${Math.round(v / 1000)}k` : String(v))} width={44} />
               <Tooltip formatter={(v: any, k: any) => [formatCurrency(Number(v)), k === "sale" ? "Sale that day" : "Total so far"]} />
-              <Bar dataKey="sale" fill="#93c5fd" radius={[4, 4, 0, 0]} />
+              <Bar
+                dataKey="sale"
+                fill="#93c5fd"
+                radius={[4, 4, 0, 0]}
+                cursor="pointer"
+                onClick={(d: any) => {
+                  const date = d?.payload?.date ?? d?.date;
+                  if (date) openDay(date);
+                }}
+              />
               <Line type="monotone" dataKey="total" stroke="#16a34a" strokeWidth={2} dot={false} />
               {r.target.amount > 0 && <ReferenceLine y={r.target.amount} stroke="#e11d48" strokeDasharray="5 4" label={{ value: "Target", fontSize: 10, fill: "#e11d48", position: "insideTopRight" }} />}
             </ComposedChart>
@@ -127,10 +159,17 @@ function TargetCard({ t }: { t: any }) {
           ) : (
             <div className="max-h-56 overflow-y-auto border-t">
               <table className="w-full text-xs">
-                <thead className="bg-slate-50 text-[10px] uppercase text-slate-500"><tr><th className="p-2 text-left">Product</th><th className="p-2 text-right">Units</th><th className="p-2 text-right">Amount</th></tr></thead>
+                <thead className="bg-slate-50 text-[10px] uppercase text-slate-500"><tr><th className="p-2 text-left">Product</th><th className="p-2 text-left">Bill</th><th className="p-2 text-right">Units</th><th className="p-2 text-right">Amount</th></tr></thead>
                 <tbody className="divide-y">
                   {r.other.map((o: any) => (
-                    <tr key={o.name}><td className="p-2">{o.name}</td><td className="p-2 text-right font-mono">{o.qty}</td><td className="p-2 text-right font-mono">{formatCurrency(o.amount)}</td></tr>
+                    <tr key={o.name}>
+                      <td className="p-2">{o.name}</td>
+                      <td className="p-2">
+                        <span className="flex flex-wrap gap-x-2">{(o.bills || []).map((no: string) => <BillLink key={no} no={no} />)}</span>
+                      </td>
+                      <td className="p-2 text-right font-mono">{o.qty}</td>
+                      <td className="p-2 text-right font-mono">{formatCurrency(o.amount)}</td>
+                    </tr>
                   ))}
                 </tbody>
               </table>
@@ -138,6 +177,62 @@ function TargetCard({ t }: { t: any }) {
           )}
         </details>
       )}
+
+      <Dialog open={billsOpen} onOpenChange={setBillsOpen}>
+        <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>
+              {day ? `${dayLabel(day)}: ` : ""}
+              {shownBills.length} bill{shownBills.length === 1 ? "" : "s"} · {formatCurrency(shownBills.reduce((a: number, b: any) => a + b.amount, 0))}
+            </DialogTitle>
+            <DialogDescription>
+              {t.taskTitle} · {t.assignedStaff} · {name}. Only the target&apos;s products on each bill are counted. Click a bill number to open the invoice.
+            </DialogDescription>
+          </DialogHeader>
+          {day && (
+            <Button size="sm" variant="outline" className="h-7 w-fit text-xs" onClick={() => setDay(null)}>
+              Show all days
+            </Button>
+          )}
+          <div className="overflow-x-auto rounded-lg border">
+            <table className="w-full text-xs">
+              <thead className="bg-slate-50 text-[10px] uppercase text-slate-500">
+                <tr>
+                  <th className="p-2 text-left">Bill</th>
+                  <th className="p-2 text-left">Date</th>
+                  <th className="p-2 text-left">Customer</th>
+                  <th className="p-2 text-right">Units</th>
+                  <th className="p-2 text-right">Amount</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y">
+                {shownBills.length === 0 ? (
+                  <tr><td colSpan={5} className="p-4 text-center text-slate-500">No bill.</td></tr>
+                ) : (
+                  shownBills.map((b: any) => (
+                    <tr key={`${b.invoiceNumber}-${b.date}`}>
+                      <td className="p-2"><BillLink no={b.invoiceNumber} /></td>
+                      <td className="p-2 whitespace-nowrap">{dayLabel(b.date)}</td>
+                      <td className="p-2">{b.customerName || "—"}</td>
+                      <td className="p-2 text-right font-mono">{b.qty}</td>
+                      <td className="p-2 text-right font-mono">{formatCurrency(b.amount)}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+              {shownBills.length > 0 && (
+                <tfoot className="bg-slate-50 font-bold">
+                  <tr>
+                    <td className="p-2" colSpan={3}>Total</td>
+                    <td className="p-2 text-right font-mono">{shownBills.reduce((a: number, b: any) => a + b.qty, 0)}</td>
+                    <td className="p-2 text-right font-mono">{formatCurrency(shownBills.reduce((a: number, b: any) => a + b.amount, 0))}</td>
+                  </tr>
+                </tfoot>
+              )}
+            </table>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

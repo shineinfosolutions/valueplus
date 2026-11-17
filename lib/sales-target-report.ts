@@ -18,7 +18,9 @@ export interface SalesTargetReport {
   remaining: { amount: number; qty: number };
   percent: { amount: number | null; qty: number | null };
   byDay: { date: string; amount: number; qty: number }[];
-  other: { name: string; qty: number; amount: number }[];
+  other: { name: string; qty: number; amount: number; bills: string[] }[];
+  /** The bills counted for the target (its lines only), oldest first: the list behind "bills on target" and the graph. */
+  bills: { invoiceNumber: string; date: string; customerName: string; qty: number; amount: number }[];
   otherTotal: { amount: number; qty: number };
   incentive: number;
 }
@@ -49,7 +51,8 @@ export function salesTargetReport(task: any, bills: any[], today: string): Sales
   });
 
   const day = new Map<string, { amount: number; qty: number }>();
-  const other = new Map<string, { name: string; qty: number; amount: number }>();
+  const other = new Map<string, { name: string; qty: number; amount: number; bills: string[] }>();
+  const billList: SalesTargetReport["bills"] = [];
   let amount = 0;
   let qty = 0;
   let billsCounted = 0;
@@ -66,6 +69,7 @@ export function salesTargetReport(task: any, bills: any[], today: string): Sales
       e.amount += c.amount;
       e.qty += q;
       day.set(d, e);
+      billList.push({ invoiceNumber: String(b.invoiceNumber || ""), date: d, customerName: String(b.customerName || "").trim(), qty: q, amount: r2(c.amount) });
     }
     if (hasProduct) {
       for (const line of b.items || []) {
@@ -73,9 +77,11 @@ export function salesTargetReport(task: any, bills: any[], today: string): Sales
         const name = String(line?.itemName || "Product").trim();
         const lq = Number(line?.quantity || line?.qty || 1);
         const la = Number(line?.amount) || (Number(line?.rate) || 0) * lq;
-        const e = other.get(name) || { name, qty: 0, amount: 0 };
+        const e = other.get(name) || { name, qty: 0, amount: 0, bills: [] };
         e.qty += lq;
         e.amount += la;
+        const no = String(b.invoiceNumber || "");
+        if (no && !e.bills.includes(no)) e.bills.push(no);
         other.set(name, e);
       }
     }
@@ -101,6 +107,7 @@ export function salesTargetReport(task: any, bills: any[], today: string): Sales
     },
     byDay: [...day.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([date, v]) => ({ date, amount: r2(v.amount), qty: v.qty })),
     other: otherList,
+    bills: billList.sort((a, b) => a.date.localeCompare(b.date) || a.invoiceNumber.localeCompare(b.invoiceNumber)),
     otherTotal: { amount: r2(otherList.reduce((t, o) => t + o.amount, 0)), qty: otherList.reduce((t, o) => t + o.qty, 0) },
     incentive: r2(incentive),
   };

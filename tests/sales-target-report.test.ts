@@ -35,7 +35,8 @@ test("achieved, remaining, by day, other products, incentive", () => {
   assert.deepEqual(r.remaining, { amount: 20000, qty: 2 });
   assert.deepEqual(r.percent, { amount: 80, qty: 60 });
   assert.deepEqual(r.byDay, [{ date: "2026-11-02", amount: 60000, qty: 2 }, { date: "2026-11-03", amount: 20000, qty: 1 }]);
-  assert.deepEqual(r.other, [{ name: "VT 250- V-GUARD", qty: 1, amount: 19500 }]);
+  assert.deepEqual(r.other, [{ name: "VT 250- V-GUARD", qty: 1, amount: 19500, bills: ["B1"] }]);
+  assert.deepEqual(r.bills.map((b) => [b.invoiceNumber, b.date, b.qty, b.amount]), [["B1", "2026-11-02", 2, 60000], ["B2", "2026-11-03", 1, 20000]]);
   assert.equal(r.incentive, 200);
 });
 
