@@ -11,7 +11,8 @@ import { MASTER_COMPARE } from "@/lib/repo/masters/compare";
 
 export const dynamic = "force-dynamic";
 
-const ADMIN = ["admin", "superadmin"];
+// The Store Manager too (owner, 2026-11-18): he gets a popup until every product has its brand.
+const ADMIN = ["admin", "superadmin", "manager"];
 
 /**
  * Products with no brand, each with a brand worked out from its name when the name says one.
@@ -22,7 +23,7 @@ export async function GET() {
   try {
     const actor = await getActor();
     if (!actor) return NextResponse.json({ success: false, error: "You must be signed in to do this." }, { status: 401 });
-    if (!ADMIN.includes(actor.role)) return NextResponse.json({ success: false, error: "Only the Admin can do this." }, { status: 403 });
+    if (!ADMIN.includes(actor.role)) return NextResponse.json({ success: false, error: "Only the Admin or Store Manager can do this." }, { status: 403 });
     // Master-data read through the D1 switch (lib/d1/shadow.ts); both sides build the answer the same way.
     const data = await readWithShadow(
       "masters",
@@ -83,7 +84,7 @@ export async function POST(req: Request) {
   try {
     const actor = await getActor();
     if (!actor) return NextResponse.json({ success: false, error: "You must be signed in to do this." }, { status: 401 });
-    if (!ADMIN.includes(actor.role)) return NextResponse.json({ success: false, error: "Only the Admin can do this." }, { status: 403 });
+    if (!ADMIN.includes(actor.role)) return NextResponse.json({ success: false, error: "Only the Admin or Store Manager can do this." }, { status: 403 });
     const body = await req.json();
     const list: { id: string; brand: string }[] = (Array.isArray(body.assignments) ? body.assignments : [])
       .map((a: any) => ({ id: String(a?.id || ""), brand: String(a?.brand || "").trim().slice(0, 40) }))

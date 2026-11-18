@@ -5,6 +5,7 @@ import { MobileBottomNav } from "@/components/layout/mobile-bottom-nav";
 import { PWAInstallPrompt } from "@/components/shared/pwa-install-prompt";
 import { DayCloseGate } from "@/components/shared/DayCloseGate";
 import { CameraPermissionPrompt } from "@/components/shared/CameraPermissionPrompt";
+import { BrandFixReminder } from "@/components/dashboard/BrandFixReminder";
 import { FinancePayoutReminder } from "@/components/shared/FinancePayoutReminder";
 import { PendingEstimatePopup } from "@/components/shared/PendingEstimatePopup";
 import { PendingLeavePopup } from "@/components/shared/PendingLeavePopup";
@@ -44,6 +45,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         {/* Blocks Sales/Billing + Cash Register until the pending day's cash audit is done */}
         <DayCloseGate />
         <CameraPermissionPrompt />
+        <BrandFixReminder />
 
         {/* Keeps asking for the bank account / UTR of finance payouts that have none yet */}
         <FinancePayoutReminder />
