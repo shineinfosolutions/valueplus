@@ -71,7 +71,8 @@ const formatPrice = (n: number | null) => (n === null ? "-" : String(n));
 // sheets (e.g. Aisen) call it "Product" or "Model No.". A tab's "Model" columns
 // are used when it has any, the other names only when it has none.
 const MODEL_HEADER = /^model$/i;
-const MODEL_HEADER_FALLBACK = /^(model\s*(no\.?|number|code)|product|product\s*(code|model)|item\s*code)$/i;
+// V-Guard's sheet spells it "MODAL" (Stabilizer tab) and calls it "SKU Name" (battery tab).
+const MODEL_HEADER_FALLBACK = /^(model\s*(no\.?|number|code)|modal|product|product\s*(code|model)|item\s*code|sku(\s*name)?)$/i;
 // Some sheets (e.g. Voltas) have no model column at all, only the brand's own
 // description ("VOLTAS CVF191SA3-P-GE"); the model is read out of that text.
 const DESCRIPTION_HEADER = /^(material\s*)?desc(ription)?$/i;
@@ -86,6 +87,15 @@ const MATERIAL_HEADER = /^material(\s*code)?$/i;
  * "VOLTAS-" is dropped, and a word is never cut short, so two variants of one model
  * ("-P-GE" and "-A") are never taken for each other.
  */
+/**
+ * A model written with spaces ("VG 400", "VT 12V - 165", "VND 400 Plus", as on V-Guard's sheet): the whole model with
+ * the spaces and dashes taken out ("VG400", "VT12V165"), kept when it has letters and digits and 5+ characters.
+ */
+export function compactModelKey(value: any): string {
+  const key = clean(value).toUpperCase().replace(/[^A-Z0-9]/g, "");
+  return key.length >= 5 && /[A-Z]/.test(key) && /\d/.test(key) ? key : "";
+}
+
 export function modelKeysFromText(value: any): string[] {
   const keys = new Set<string>();
   for (const word of clean(value).toUpperCase().split(/[\s()/,]+/)) {
@@ -138,7 +148,8 @@ export function parseVspWorkbook(data: Buffer | ArrayBuffer | Uint8Array): { row
     }
     const sapIndex = header.findIndex((c) => /sap\s*code/i.test(c) || /^vp\s*code$/i.test(c));
     const codeIndexes = header
-      .map((c, i) => (/sap\s*code|^vp\s*code$|^material\s*code$/i.test(c) ? i : -1))
+      // "Item No." holds the VP code on V-Guard's sheet (VP0005176).
+      .map((c, i) => (/sap\s*code|^vp\s*code$|^material\s*code$|^item\s*no\.?$/i.test(c) ? i : -1))
       .filter((i) => i >= 0);
     // A tab whose first column holds VP codes under a wrong heading ("Status"): read that column as the code column.
     if (!codeIndexes.some((i) => /sap\s*code|^vp\s*code$/i.test(header[i]))) {
@@ -165,9 +176,16 @@ export function parseVspWorkbook(data: Buffer | ArrayBuffer | Uint8Array): { row
       }
 
       // A bare model like "15/15" or "50" says little; it is only used when the row has no description to read a model from.
-      const fromModels = models.map(baseModelKey).filter((k) => k.length >= 3 && (descriptions.length === 0 || (/[A-Z]/.test(k) && /\d/.test(k) && k.length >= 5)));
+      // The first word of a model written with spaces ("PRIME 1250 MiLi" -> "PRIME") is only a model when it has a digit;
+      // a bare word would match every product starting with it.
+      const fromModels = models
+        .map((m) => ({ m, k: baseModelKey(m) }))
+        .filter(({ m, k }) => k.length >= 3 && (descriptions.length === 0 || (/[A-Z]/.test(k) && /\d/.test(k) && k.length >= 5)) && (!/\s/.test(m.trim()) || /\d/.test(k)))
+        .map(({ k }) => k);
       const fromDescriptions = descriptions.flatMap(modelKeysFromText);
-      const modelKeys = Array.from(new Set([...fromModels, ...fromDescriptions]));
+      // A model with spaces also as one word ("VT 12V - 165" -> "VT12V165"), matched with the catalog name the same way.
+      const fromCompact = models.filter((m) => /\s/.test(m)).map(compactModelKey).filter(Boolean);
+      const modelKeys = Array.from(new Set([...fromModels, ...fromDescriptions, ...fromCompact]));
       const codes = codeIndexes.map((idx) => clean(row[idx])).filter((c) => !/^[-–]?$/.test(c));
       if (modelKeys.length === 0 && codes.length === 0) continue;
 
@@ -226,6 +244,15 @@ function itemModelKeys(name: any): string[] {
   const first = baseModelKey(name);
   if (first) keys.add(first);
   for (const k of modelKeysFromText(name)) keys.add(k);
+  // The whole name without its "- BRAND" ending, as one word: "VT 12V - 165- V-GUARD" -> "VT12V165" (matches a sheet
+  // model written with spaces, see compactModelKey).
+  const withoutSuffix = clean(name).replace(/\s*-\s*[A-Za-z][A-Za-z\s-]*$/, "");
+  const compact = compactModelKey(withoutSuffix);
+  if (compact) keys.add(compact);
+  // ...or a brand written last without the dash: "PRIME 2250 MILI V-GUARD" -> "PRIME2250MILI".
+  const lastWordBrand = clean(name).replace(/\s+[A-Za-z]+-[A-Za-z]+$/, "");
+  const compact2 = lastWordBrand !== clean(name) ? compactModelKey(lastWordBrand) : "";
+  if (compact2) keys.add(compact2);
   for (const word of clean(name).toUpperCase().split(/[\s()/,]+/)) {
     const beforeDot = word.split(".")[0];
     // "A32HDS623-AISEN" → also "A32HDS623": a trailing "-BRAND" (letters only).
