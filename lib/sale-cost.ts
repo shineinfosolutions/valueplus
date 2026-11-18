@@ -59,12 +59,15 @@ export function lineUnitCost(line: any, matched: any | null): number {
 export function costWithGst(unitCost: number, line: any, matched: any | null): number {
   // A product whose purchase price already includes GST is left as it is.
   if (matched?.purchaseIncludesGst) return unitCost;
-  // Only a price that is clearly the supplier's rate before GST gets GST added: it has paise, and with GST it comes to
-  // whole rupees (24745.76 -> 29200). A whole-rupee price (16060) is what was paid with GST, so it stays as it is.
+  // A price with paise is the supplier's rate before GST (purchase bills are entered that way), so GST is added:
+  // 24745.76 -> 29200, 81404.82 -> 96057.69 (owner, 2026-11-18: before, GST was added only when the result came to
+  // whole rupees, so the iPhone's 81404.82 was taken as GST included). A whole-rupee price (16060) is what was paid
+  // with GST, so it stays as it is.
   const catalogGst = Number(matched?.gstRate) > 0 ? Number(matched.gstRate) : Number(line?.gstRate) > 0 ? Number(line.gstRate) : 18;
+  if (Number.isInteger(Math.round(unitCost * 100) / 100)) return unitCost;
   const withGst = unitCost * (1 + catalogGst / 100);
-  if (Number.isInteger(Math.round(unitCost * 100) / 100) || Math.abs(withGst - Math.round(withGst)) > 0.03) return unitCost;
-  return Math.round(withGst);
+  // Whole rupees when that is what it comes to (24745.76 -> 29200, not 29199.9968), else to the paisa.
+  return Math.abs(withGst - Math.round(withGst)) <= 0.03 ? Math.round(withGst) : Math.round(withGst * 100) / 100;
 }
 
 /**
