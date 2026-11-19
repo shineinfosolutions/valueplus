@@ -37,6 +37,8 @@ import { TableShimmer } from "@/components/shared/shimmer-skeleton";
 import { ExportMenu } from "@/components/shared/ExportMenu";
 import { CameraCapture } from "@/components/shared/CameraCapture";
 import { openWhatsApp } from "@/lib/whatsapp-open";
+import { DispatchSendDialog } from "@/components/delivery/DispatchSendDialog";
+import type { DispatchInfo } from "@/lib/delivery-messages";
 import { TakeOutList } from "@/components/delivery/TakeOutList";
 import { useQueryClient } from "@tanstack/react-query";
 import { StoreExitPhotos } from "@/components/delivery/StoreExitPhotos";
@@ -64,6 +66,8 @@ export default function OrderDispatchHubPage() {
   // No sample driver: a made-up name would be counted as a delivery boy on Delivery Boy Status.
   const [driverName, setDriverName] = useState("");
   const [driverPhone, setDriverPhone] = useState("");
+  // Out for Delivery: the two WhatsApp messages (customer + driver), sent one by one from a small box.
+  const [sendInfo, setSendInfo] = useState<DispatchInfo | null>(null);
   const [vehicleNo, setVehicleNo] = useState("");
   const [drivers, setDrivers] = useState<any[]>([]);
   useEffect(() => {
@@ -224,11 +228,19 @@ export default function OrderDispatchHubPage() {
         fetchOrders();
         queryClient.invalidateQueries({ queryKey: ["store-exit"] });
 
-        // Send the customer the WhatsApp message: the WhatsApp app if it is on this computer, else WhatsApp Web.
-        const trackUrl = `${window.location.origin}/track/${activeDispatchItem.invoiceNumber}`;
-        const msg = `🚚 *VALUE PLUS - Out For Delivery Notification*\n\nHello *${activeDispatchItem.customerName}*,\nYour Value Plus order *#${activeDispatchItem.invoiceNumber}* is out for delivery.\n\n👤 *Driver*: ${json.data.driverName}\n📞 *Driver Mobile*: ${json.data.driverPhone}\n🚗 *Vehicle No*: ${json.data.vehicleNo}\n\n🔑 *Delivery OTP*: *${json.data.otp}*\n*(Share it with the delivery person only after you have inspected the goods)*\n\n🌐 *Track Live Status*:\n${trackUrl}\n\n— *VALUE PLUS* (रिश्ता विश्वास का)`;
-
-        openWhatsApp(activeDispatchItem.customerPhone, msg);
+        // Two WhatsApp messages, customer and driver: a box with one button each (WhatsApp opens for one person at a time).
+        setSendInfo({
+          invoiceNumber: activeDispatchItem.invoiceNumber,
+          customerName: activeDispatchItem.customerName,
+          customerPhone: activeDispatchItem.customerPhone,
+          address: activeDispatchItem.shippingAddress || activeDispatchItem.customerAddress || "",
+          items: activeDispatchItem.items || [],
+          driverName: json.data.driverName,
+          driverPhone: json.data.driverPhone,
+          vehicleNo: json.data.vehicleNo,
+          otp: json.data.otp,
+          trackUrl: `${window.location.origin}/track/${activeDispatchItem.invoiceNumber}`,
+        });
       } else {
         toast.error(json.error || "Failed to update dispatch status");
       }
@@ -281,6 +293,22 @@ export default function OrderDispatchHubPage() {
 
   // Action: Resend WhatsApp Alert
   const handleResendWhatsApp = (inv: any) => {
+    // Out for delivery with a driver: the same two messages (customer + driver).
+    if (inv.driverPhone && ["out_for_delivery", "in-transit"].includes(String(inv.deliveryStatus))) {
+      setSendInfo({
+        invoiceNumber: inv.invoiceNumber,
+        customerName: inv.customerName,
+        customerPhone: inv.customerPhone,
+        address: inv.shippingAddress || inv.customerAddress || "",
+        items: inv.items || [],
+        driverName: inv.driverName,
+        driverPhone: inv.driverPhone,
+        vehicleNo: inv.driverVehicleNo,
+        otp: inv.deliveryOtp,
+        trackUrl: `${window.location.origin}/track/${inv.invoiceNumber}`,
+      });
+      return;
+    }
     const trackUrl = `${window.location.origin}/track/${inv.invoiceNumber}`;
     const otpText = inv.deliveryOtp ? `\n🔑 *Delivery OTP*: *${inv.deliveryOtp}*` : "";
     const driverText = inv.driverName ? `\n👤 *Driver*: ${inv.driverName} (${inv.driverPhone || "7985803562"})\n🚗 *Vehicle*: ${inv.driverVehicleNo || "UP53"}` : "";
@@ -857,7 +885,7 @@ export default function OrderDispatchHubPage() {
               <div className="p-3 bg-amber-50 rounded-xl border border-amber-200 text-[11px] text-amber-900 flex items-start gap-2">
                 <ShieldCheck className="w-4 h-4 text-amber-600 flex-shrink-0 mt-0.5" />
                 <span>
-                  Clicking dispatch will mark order **Out for Delivery** and open WhatsApp to send driver details, **Delivery OTP**, and **Live Tracking link** to the customer.
+                  Clicking dispatch will mark order **Out for Delivery** and then send two WhatsApp messages: to the customer (products, driver details, **Delivery OTP**, **Live Tracking link**) and to the driver (customer name, mobile, address, products).
                 </span>
               </div>
 
@@ -930,6 +958,7 @@ export default function OrderDispatchHubPage() {
           </DialogContent>
         </Dialog>
       </div>
+      <DispatchSendDialog info={sendInfo} onClose={() => setSendInfo(null)} />
     </PageShell>
   );
 }
