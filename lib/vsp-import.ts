@@ -239,7 +239,7 @@ const samePrice = (a: number, b: number) => Math.abs(a - b) < 0.005;
  * each word is tried too — kept only when it has both letters and digits and
  * is long enough to be a model, never a plain word like "AISEN" or "LED".
  */
-function itemModelKeys(name: any): string[] {
+export function itemModelKeys(name: any): string[] {
   const keys = new Set<string>();
   const first = baseModelKey(name);
   if (first) keys.add(first);

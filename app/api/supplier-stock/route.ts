@@ -1,4 +1,9 @@
 import { NextResponse } from "next/server";
+import Item from "@/models/Item";
+import { readWithShadow } from "@/lib/d1/shadow";
+import { listItems } from "@/lib/repo/masters/items";
+import { MASTER_COMPARE } from "@/lib/repo/masters/compare";
+import { buildOurStockIndex } from "@/lib/our-stock-match";
 import connectToDatabase from "@/lib/db";
 import SupplierStockItem from "@/models/SupplierStockItem";
 import SupplierStockUpload from "@/models/SupplierStockUpload";
@@ -26,10 +31,27 @@ export async function GET() {
     // The stock sheet is uploaded every day. If today's has not been uploaded yet, yesterday's stock is
     // not shown (it may be sold or changed), so nothing can be ordered from it.
     const stale = !lastUpload || istDay(lastUpload.createdAt) !== todayInIndia();
-    const items = stale
+    const items: any[] = stale
       ? []
       : await readStock("supplierStock.items", {});
-    return NextResponse.json({ success: true, data: items, lastUpload, stale });
+    // Ashoka Enterprises' own stock of each model, from our product list (lib/our-stock-match.ts), read like
+    // GET /api/items (the masters read switch).
+    let data = items;
+    if (items.length > 0) {
+      const ours: any[] = await readWithShadow(
+        "masters",
+        "items.list",
+        async () => {
+          await connectToDatabase();
+          return Item.find({}).sort({ currentStock: -1, name: 1 }).lean();
+        },
+        (db) => listItems(db, { brand: null, category: null, warehouse: null }),
+        { compare: MASTER_COMPARE["items.list"] }
+      );
+      const ourStockOf = buildOurStockIndex(ours);
+      data = items.map((i: any) => ({ ...i, ourStock: ourStockOf(i) }));
+    }
+    return NextResponse.json({ success: true, data, lastUpload, stale });
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
   }

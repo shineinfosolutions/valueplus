@@ -384,6 +384,15 @@ export default function NewStockPage() {
                       </p>
                       <p className="text-[11px] text-slate-400 truncate">{i.warehouse}</p>
                       <p className="text-xs font-bold text-emerald-700 mt-0.5">{i.availableStock} available</p>
+                      {/* Ashoka Enterprises' own stock of this model, showroom + godown (lib/our-stock-match.ts) */}
+                      {i.ourStock ? (
+                        <p className={`text-xs font-bold mt-0.5 ${i.ourStock.total > 0 ? "text-[#30539C]" : "text-rose-600"}`} title={i.ourStock.products.join(" · ")}>
+                          Ashoka Enterprises stock: {i.ourStock.total}
+                          <span className="font-semibold text-slate-500"> · Showroom {i.ourStock.showroom} · Godown {i.ourStock.godown}</span>
+                        </p>
+                      ) : (
+                        <p className="text-xs font-semibold text-slate-400 mt-0.5">Ashoka Enterprises: not in our product list</p>
+                      )}
                     </div>
                     {qty === 0 ? (
                       <Button size="sm" variant="outline" className="shrink-0 h-10" onClick={() => setQty(i, 1)}>
