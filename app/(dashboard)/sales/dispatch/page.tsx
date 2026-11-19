@@ -25,8 +25,7 @@ import {
   Send,
   User,
   UserCheck,
-  AlertCircle,
-  Store
+  AlertCircle
 } from "lucide-react";
 import { useState, useMemo, useEffect } from "react";
 import { formatDate, cn, formatCurrency } from "@/lib/utils";
@@ -381,10 +380,10 @@ export default function OrderDispatchHubPage() {
         </div>
 
         {/* ─── TABS: immediate handover / to take out / out for delivery / delivered ───────── */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        {/* Immediate Handover card hidden here (owner, 2026-11-19); those bills are handed over from the Scan button. */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
           {[
-            { key: "handover", label: "Immediate Handover", icon: Store, color: "violet", count: null as number | null },
-            { key: "todo", label: "To take out", icon: Clock, color: "amber", count: null as number | null },
+            { key: "todo", label: "Pending Deliveries", icon: Clock, color: "amber", count: null as number | null },
             { key: "out_for_delivery", label: "Out For Delivery", icon: Truck, color: "blue", count: metrics.out },
             { key: "delivered", label: "Delivered", icon: CheckCircle2, color: "emerald", count: metrics.delivered },
           ].map((t) => (
@@ -393,6 +392,7 @@ export default function OrderDispatchHubPage() {
               onClick={() => setStatusFilter(t.key)}
               className={cn(
                 "p-3.5 rounded-2xl border bg-white shadow-xs cursor-pointer transition-all hover:shadow-md",
+                t.key === "todo" && "col-span-2 sm:col-span-1",
                 statusFilter === t.key
                   ? t.color === "violet" ? "ring-2 ring-violet-600 border-violet-600" : t.color === "amber" ? "ring-2 ring-amber-500 border-amber-500" : t.color === "blue" ? "ring-2 ring-blue-600 border-blue-600" : "ring-2 ring-emerald-600 border-emerald-600"
                   : "border-slate-200"
@@ -409,11 +409,6 @@ export default function OrderDispatchHubPage() {
         </div>
 
         {/* ─── IMMEDIATE HANDOVER: scan + photos at the counter, then Delivered ─── */}
-        {statusFilter === "handover" && (
-          <div className="bg-white p-3 rounded-2xl border border-slate-200 shadow-xs">
-            <TakeOutList tabs={["handover"]} onChanged={fetchOrders} />
-          </div>
-        )}
 
         {/* ─── TO TAKE OUT: scan + photos, then delivery or the customer takes it ─── */}
         {statusFilter === "todo" && (
