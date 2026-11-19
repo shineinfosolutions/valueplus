@@ -10,6 +10,8 @@ import { CameraCapture } from "@/components/shared/CameraCapture";
 import { BarcodeScanner } from "@/components/shared/BarcodeScanner";
 import { checkSerialOnBill } from "@/lib/delivery-serial";
 import { openWhatsApp } from "@/lib/whatsapp-open";
+import { useSession } from "next-auth/react";
+import { DeliveryShareDialog, type DeliveryShare } from "@/components/delivery/DeliveryShareDialog";
 
 /** The three product photos after the serial barcode scan. */
 const SIDES = ["Front", "Back", "Side"] as const;
@@ -61,6 +63,10 @@ export function StoreExitDialog({
   const [driverPhone, setDriverPhone] = useState("");
   const [vehicleNo, setVehicleNo] = useState("");
   const [finishing, setFinishing] = useState(false);
+  // The photos saved for each product in this sitting, and the WhatsApp share offered after the goods are handed over.
+  const [lineFiles, setLineFiles] = useState<Record<number, File[]>>({});
+  const [share, setShare] = useState<DeliveryShare | null>(null);
+  const { data: session } = useSession();
   // The store's delivery boys, to choose from (the same list the dispatch screen offers).
   const [drivers, setDrivers] = useState<any[]>([]);
   useEffect(() => {
@@ -148,6 +154,7 @@ export function StoreExitDialog({
         return;
       }
       setDoneLines((d) => ({ ...d, [active.lineIndex]: scan.code }));
+      setLineFiles((m) => ({ ...m, [active.lineIndex]: [scan.photo, ...all] }));
       setActiveLine(null);
       setScan(null);
       setShots([]);
@@ -182,6 +189,20 @@ export function StoreExitDialog({
         toast.error(res.error || "Could not finish.");
         return;
       }
+      // Handed to the customer now: offer the photos + message for the shop's WhatsApp group.
+      if (mode === "handover" || mode === "self") {
+        const given = mode === "handover" ? readyNow : bill.products;
+        setShare({
+          invoiceNumber: bill.invoiceNumber,
+          customerName: bill.customerName,
+          customerPhone: bill.customerPhone,
+          products: given.map((p) => (p.quantity > 1 ? `${p.itemName} x${p.quantity}` : p.itemName)),
+          at: new Date(),
+          by: String(session?.user?.name || "Staff"),
+          how: mode === "handover" ? "Immediate handover" : `Taken by ${takenByName || "the customer"}`,
+          files: given.flatMap((p) => lineFiles[p.lineIndex] || []),
+        });
+      }
       if (mode === "handover") {
         const left = Number(res.data?.remaining) || 0;
         if (left > 0) {
@@ -211,6 +232,7 @@ export function StoreExitDialog({
   const cameraTitle = shots.length < SIDES.length ? `${SIDES[shots.length]} photo of ${active?.itemName || "the product"}` : "Photo";
 
   return (
+    <>
     <Dialog open={!!bill} onOpenChange={(o) => { if (!o && !saving && !finishing) onClose(); }}>
       <DialogContent className="max-w-xl max-h-[92vh] overflow-y-auto">
         <DialogHeader>
@@ -379,5 +401,7 @@ export function StoreExitDialog({
         <CameraCapture open={cameraOpen} onClose={() => setCameraOpen(false)} onCapture={onPhoto} title={cameraTitle} />
       </DialogContent>
     </Dialog>
+    <DeliveryShareDialog share={share} onClose={() => setShare(null)} />
+    </>
   );
 }

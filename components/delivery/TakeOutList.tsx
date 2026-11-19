@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { StoreExitDialog, type StoreExitBill } from "@/components/delivery/StoreExitDialog";
+import { DeliveryShareDialog, type DeliveryShare } from "@/components/delivery/DeliveryShareDialog";
 import { StoreExitPhotos } from "@/components/delivery/StoreExitPhotos";
 import { cn, formatDate } from "@/lib/utils";
 
@@ -38,6 +39,36 @@ export function TakeOutList({
   const [search, setSearch] = useState("");
   const [bill, setBill] = useState<StoreExitBill | null>(null);
   const [viewing, setViewing] = useState<any | null>(null);
+  // A delivered bill's photos + message for the shop's WhatsApp group (Admin / Manager, who may open the photos).
+  const [share, setShare] = useState<DeliveryShare | null>(null);
+  const [sharing, setSharing] = useState("");
+  const shareDone = async (r: any) => {
+    setSharing(r.invoiceNumber);
+    try {
+      const files: File[] = [];
+      for (const l of r.storeExit?.lines || []) {
+        for (let n = 0; n < (Number(l.photoCount) || 0); n++) {
+          const res = await fetch(`/api/delivery/store-exit?invoiceNumber=${encodeURIComponent(r.invoiceNumber)}&line=${l.lineIndex}&n=${n}`);
+          if (!res.ok) continue;
+          const blob = await res.blob();
+          files.push(new File([blob], `${r.invoiceNumber}-${l.lineIndex}-${n + 1}.jpg`, { type: blob.type || "image/jpeg" }));
+        }
+      }
+      const se = r.storeExit || {};
+      setShare({
+        invoiceNumber: r.invoiceNumber,
+        customerName: r.customerName,
+        customerPhone: r.customerPhone,
+        products: (r.products || []).map((p: any) => (p.quantity > 1 ? `${p.itemName} x${p.quantity}` : p.itemName)),
+        at: se.completedAt || new Date(),
+        by: se.completedBy || "Staff",
+        how: se.mode === "handover" ? "Immediate handover" : se.mode === "self" ? `Taken by ${se.takenByName || "the customer"}` : "Sent for delivery",
+        files,
+      });
+    } finally {
+      setSharing("");
+    }
+  };
 
   const q = search.trim();
   const { data, isLoading, refetch } = useQuery({
@@ -117,7 +148,14 @@ export function TakeOutList({
                     )}
                   </>
                 ) : (
-                  canView && <Button size="sm" variant="outline" onClick={() => setViewing(r)}>📷 Store photos</Button>
+                  canView && (
+                    <>
+                      <Button size="sm" variant="outline" onClick={() => setViewing(r)}>📷 Store photos</Button>
+                      <Button size="sm" variant="outline" className="border-emerald-300 text-emerald-700" disabled={sharing === r.invoiceNumber} onClick={() => shareDone(r)}>
+                        {sharing === r.invoiceNumber ? "Getting photos..." : "Share to WhatsApp"}
+                      </Button>
+                    </>
+                  )
                 )}
               </div>
             </div>
@@ -136,6 +174,7 @@ export function TakeOutList({
           by={viewing.storeExit?.completedBy}
         />
       )}
+      <DeliveryShareDialog share={share} onClose={() => setShare(null)} />
     </div>
   );
 }

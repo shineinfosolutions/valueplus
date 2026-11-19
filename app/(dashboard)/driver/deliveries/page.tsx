@@ -33,6 +33,7 @@ import { toast } from "sonner";
 import Link from "next/link";
 import { TableShimmer } from "@/components/shared/shimmer-skeleton";
 import { ExportMenu } from "@/components/shared/ExportMenu";
+import { DeliveryShareDialog, type DeliveryShare } from "@/components/delivery/DeliveryShareDialog";
 
 export default function DriverDeliveriesPage() {
   const { data: session } = useSession();
@@ -51,6 +52,8 @@ export default function DriverDeliveriesPage() {
   const [otpInput, setOtpInput] = useState("");
   const [isVerifying, setIsVerifying] = useState(false);
   const [photos, setPhotos] = useState<File[]>([]);
+  // After the OTP: the delivery photos + message offered for the shop's WhatsApp group.
+  const [share, setShare] = useState<DeliveryShare | null>(null);
   const cameraOnly = ["driver", "courier", "delivery"].includes(String(userRole).toLowerCase());
   const REQUIRED_PHOTOS = 3;
   const [cameraOpen, setCameraOpen] = useState(false);
@@ -206,6 +209,16 @@ export default function DriverDeliveriesPage() {
       const json = await res.json();
       if (json.success) {
         toast.success("🎉 Delivery Verified & Completed Successfully!");
+        setShare({
+          invoiceNumber: selectedOrder.invoiceNumber,
+          customerName: selectedOrder.customerName,
+          customerPhone: selectedOrder.customerPhone,
+          products: (selectedOrder.items || []).map((it: any) => (Number(it.quantity) > 1 ? `${it.itemName} x${it.quantity}` : it.itemName)),
+          at: new Date(),
+          by: driverName,
+          how: "Delivered by delivery boy",
+          files: [...(serialScan ? [serialScan.photo] : []), ...photos],
+        });
         setOtpModalOpen(false);
         fetchDriverOrders();
       } else {
@@ -612,6 +625,7 @@ export default function DriverDeliveriesPage() {
           </DialogContent>
         </Dialog>
       </div>
+      <DeliveryShareDialog share={share} onClose={() => setShare(null)} />
     </PageShell>
   );
 }
