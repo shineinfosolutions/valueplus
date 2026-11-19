@@ -2,6 +2,7 @@ import mongoose from "mongoose";
 import connectToDatabase from "@/lib/db";
 import Item from "@/models/Item";
 import DiscountApproval from "@/models/DiscountApproval";
+import { isOutdoorUnit } from "@/lib/ac-pair";
 
 /**
  * Discount approval on estimates and bills.
@@ -69,6 +70,9 @@ export async function discountedLines(items: any[]): Promise<DiscountLine[]> {
   for (const l of lines) {
     const prod = (mongoose.isValidObjectId(l?.itemId) && byId.get(String(l.itemId))) || byName.get(normKey(l?.itemName || l?.name));
     if (!prod) continue;
+    // An AC outdoor unit is billed at ₹1-₹10 and its VSP is the whole AC's: never a discount (the indoor unit
+    // carries the set's price and is checked against the set VSP).
+    if (isOutdoorUnit(prod)) continue;
     const selling = Number(prod.sellingPrice) || 0;
     const base = Number(prod.vsp) || selling;
     if (base <= 0) continue;

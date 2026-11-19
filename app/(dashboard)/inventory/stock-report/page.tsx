@@ -10,6 +10,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Search, Package, X } from "lucide-react";
 import { ExportMenu } from "@/components/shared/ExportMenu";
 import { ProductLedgerModal } from "@/components/ProductLedgerModal";
+import { buildAcSets } from "@/lib/ac-pair";
+import { AcSetVsp } from "@/components/shared/AcSetVsp";
 
 const PAGE_SIZE = 100;
 type StockView = "all" | "in" | "low" | "out";
@@ -34,6 +36,13 @@ export default function StockReportPage() {
       return json.success ? json.data.filter((i: any) => i.status !== "inactive") : [];
     },
   });
+
+  // Split ACs: the VSP is shown as the set (Indoor + Outdoor); an outdoor unit is worth its own ₹1 in the totals.
+  const acSets = useMemo(() => buildAcSets(items), [items]);
+  const vspOf = (i: any) => {
+    const set = acSets.get(String(i._id));
+    return set?.role === "outdoor" ? set.outdoorPrice : Number(i.vsp) || 0;
+  };
 
   const brands = useMemo(
     () => [...new Set<string>(items.map((i: any) => String(i.brand || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b)),
@@ -64,9 +73,10 @@ export default function StockReportPage() {
     () => ({
       qty: rows.reduce((s: number, i: any) => s + stockOf(i), 0),
       value: rows.reduce((s: number, i: any) => s + stockOf(i) * (Number(i.sellingPrice) || 0), 0),
-      vspValue: rows.reduce((s: number, i: any) => s + stockOf(i) * (Number(i.vsp) || Number(i.sellingPrice) || 0), 0),
+      vspValue: rows.reduce((s: number, i: any) => s + stockOf(i) * (vspOf(i) || Number(i.sellingPrice) || 0), 0),
     }),
-    [rows]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [rows, acSets]
   );
 
   const filtered = brand !== "all" || category !== "all" || view !== "all" || search.trim() !== "";
@@ -148,7 +158,8 @@ export default function StockReportPage() {
                 Showroom: Number(i.showroomStock) || 0,
                 Godown: Number(i.godownStock) || 0,
                 "Selling Price": Number(i.sellingPrice) || 0,
-                VSP: Number(i.vsp) || 0,
+                VSP: vspOf(i),
+                "AC Set VSP (Indoor + Outdoor)": acSets.get(String(i._id))?.setVsp || "",
                 MRP: Number(i.mrp) || 0,
                 "Stock Value (Selling)": stockOf(i) * (Number(i.sellingPrice) || 0),
               }))}
@@ -198,7 +209,15 @@ export default function StockReportPage() {
                         <td className="p-3 text-right font-mono text-slate-600">{Number(i.showroomStock) || 0}</td>
                         <td className="p-3 text-right font-mono text-slate-600">{Number(i.godownStock) || 0}</td>
                         <td className="p-3 text-right font-mono font-bold">₹{indianNumberFormat(Number(i.sellingPrice) || 0)}</td>
-                        <td className="p-3 text-right font-mono font-bold text-emerald-700">{Number(i.vsp) > 0 ? `₹${indianNumberFormat(Number(i.vsp))}` : <span className="text-slate-300">—</span>}</td>
+                        <td className="p-3 text-right font-mono font-bold text-emerald-700">
+                          {acSets.has(String(i._id)) ? (
+                            <AcSetVsp set={acSets.get(String(i._id))!} className="font-sans" />
+                          ) : Number(i.vsp) > 0 ? (
+                            `₹${indianNumberFormat(Number(i.vsp))}`
+                          ) : (
+                            <span className="text-slate-300">—</span>
+                          )}
+                        </td>
                         <td className="p-3 text-right font-mono text-slate-500">₹{indianNumberFormat(Number(i.mrp) || 0)}</td>
                       </tr>
                     );

@@ -1,4 +1,5 @@
 import * as XLSX from "xlsx";
+import { isOutdoorUnit } from "@/lib/ac-pair";
 
 /**
  * Brand price-list sheets (e.g. "LG Price List_Oct 26.xlsx") carry one tab per
@@ -308,6 +309,11 @@ export function matchVspRows(rows: VspSheetRow[], items: any[]): VspMatchResult 
 
     for (const item of matched.values()) {
       const itemId = String(item._id);
+      // An AC outdoor unit (billed at ₹1): the sheet's VSP is the whole AC's and belongs on the indoor unit.
+      if (isOutdoorUnit(item)) {
+        result.skipped.push({ model: row.model, sheet: row.sheet, message: `${item.name}: outdoor unit, VSP not set on it (the AC's VSP goes on the indoor unit).` });
+        continue;
+      }
       const earlier = decided.get(itemId);
       if (earlier) {
         // The same product listed twice: the first prices in the sheet are kept and

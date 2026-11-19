@@ -1,6 +1,7 @@
 "use client";
 
 import { useExclusivePopup } from "@/lib/popup-queue";
+import { isOutdoorUnit } from "@/lib/ac-pair";
 import { appConfirm, appPrompt } from "@/components/shared/AppDialogs";
 import { useMeSummary } from "@/components/shared/useMeSummary";
 import { useEffect, useRef, useState } from "react";
@@ -88,6 +89,11 @@ export function PendingDiscountPopup() {
                 <span className="font-bold">{r.itemName}</span>
                 <span className="font-black text-rose-700">{r.percent}% off</span>
               </div>
+              {isOutdoorUnit({ name: r.itemName, sellingPrice: r.sellingPrice }) && (
+                <p className="my-1 rounded bg-sky-100 px-2 py-1 text-[11px] font-semibold text-sky-800">
+                  AC outdoor unit: billed at {formatCurrency(r.sellingPrice)}; the VSP shown is the whole AC set (Indoor + Outdoor). New bills no longer ask approval for it.
+                </p>
+              )}
               <p className="text-xs text-slate-600">{r.brand ? `Brand: ${r.brand} · ` : ""}Qty {r.quantity} · {r.context === "estimate" ? "Estimate" : "Bill"} for {r.customerName}</p>
               <div className={`mt-1 grid ${seesPurchase ? "grid-cols-3" : "grid-cols-2"} gap-1 text-center text-[11px]`}>
                 <div><p className="text-slate-500">VSP</p><p className="font-bold">{r.vsp ? formatCurrency(r.vsp) : "—"}</p></div>

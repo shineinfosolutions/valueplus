@@ -61,4 +61,16 @@ test("V-Guard models written with spaces match the right products, never on the 
   assert.ok(m.notAdded.some((n) => n.model === "PRIME 1250 MiLi"), "PRIME 1250 is not in the list: not matched to another PRIME");
 });
 
+test("AC outdoor unit (₹1): the sheet's VSP goes on the indoor unit only", () => {
+  const r = parseVspWorkbook(book({ AC: [["Model", "New VSP"], ["GLS18I3AGCHC", 38990]] }));
+  const items = [
+    { _id: "in", name: "GLS18I3AGCHC- LLOYD", sellingPrice: 41000, vsp: 0 },
+    { _id: "out", name: "GLS18I3AGCHC OU- LLOYD", sellingPrice: 1, vsp: 0 },
+  ];
+  const m = matchVspRows(r.rows, items);
+  assert.deepEqual(m.updates.map((u) => u.itemId), ["in"]);
+  assert.equal(m.skipped.length, 1);
+  assert.match(m.skipped[0].message, /outdoor unit/);
+});
+
 console.log(`\n${passed} tests passed`);

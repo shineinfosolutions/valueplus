@@ -51,6 +51,8 @@ import { BillingEntityBadge } from "@/components/shared/BillingEntityPicker";
 import { BILLING_ENTITY_LIST, entityOf } from "@/lib/billing-entity";
 import { BrandSelect } from "@/components/shared/brand-select";
 import { useSession } from "next-auth/react";
+import { buildAcSets } from "@/lib/ac-pair";
+import { AcSetVsp } from "@/components/shared/AcSetVsp";
 
 interface ItemFormData {
   name: string;
@@ -265,6 +267,9 @@ function ItemsPageContent() {
       return json.data;
     }
   });
+
+  // Split ACs: each indoor / outdoor unit with its set (VSP shown as Indoor + Outdoor).
+  const acSets = useMemo(() => buildAcSets(Array.isArray(items) ? items.filter(Boolean) : []), [items]);
 
   // Calculate live summary stats
   const summaryStats = useMemo(() => {
@@ -1169,7 +1174,12 @@ function ItemsPageContent() {
                         <td className="px-4 py-3 text-right font-medium">{formatCurrency(item.purchasePrice)}</td>
                       )}
                       <td className="px-4 py-3 text-right">
-                        {vspOnly ? (
+                        {acSets.has(String(item._id)) ? (
+                          <>
+                            {!vspOnly && <p className="font-semibold text-foreground">{formatCurrency(item.sellingPrice)}</p>}
+                            <AcSetVsp set={acSets.get(String(item._id))!} className="mt-0.5" />
+                          </>
+                        ) : vspOnly ? (
                           <p className="font-semibold text-emerald-700">VSP {formatCurrency(item.vsp || item.sellingPrice)}</p>
                         ) : (
                           <>
@@ -2002,7 +2012,11 @@ function ItemsPageContent() {
                   )}
                   <div>
                     <p className="text-xs text-muted-foreground font-semibold uppercase">VSP</p>
-                    <p className="font-bold text-emerald-700">{formatCurrency(viewingItem?.vsp || viewingItem?.sellingPrice || 0)}</p>
+                    {viewingItem && acSets.has(String(viewingItem._id)) ? (
+                      <AcSetVsp set={acSets.get(String(viewingItem._id))!} className="text-xs" />
+                    ) : (
+                      <p className="font-bold text-emerald-700">{formatCurrency(viewingItem?.vsp || viewingItem?.sellingPrice || 0)}</p>
+                    )}
                     {/* Admin / Manager: when the VSP was last updated from a price sheet, and by whom. */}
                     {["admin", "superadmin", "manager"].includes(userRole) && viewingItem?.vspUpdatedAt && (
                       <p className="mt-0.5 text-[10px] leading-tight font-medium text-slate-500" title={viewingItem.vspUpdatedFrom ? `Sheet: ${viewingItem.vspUpdatedFrom}` : undefined}>

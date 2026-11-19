@@ -8,6 +8,7 @@ import { Calculator } from "lucide-react";
 import { TIER_LABEL, SELF_MAX_PERCENT, exemptFrom, roleRank, tierFor } from "@/lib/discount-bands";
 import { lineIncentive, liveRulesOf, todayIST } from "@/lib/incentive-rules";
 import { formatCurrency } from "@/lib/utils";
+import { isOutdoorUnit } from "@/lib/ac-pair";
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 /** Every whole % from 2 to 15, in order; coloured by who must approve it (see chipTone). */
@@ -140,6 +141,14 @@ export function PriceAndIncentive({ item, role }: { item: any; role: string }) {
     return () => clearInterval(timer.current);
   }, [request]);
 
+  // AC outdoor unit: billed at ₹1-₹10 with the indoor unit; its price is never discounted (the VSP is the indoor + outdoor set).
+  if (isOutdoorUnit(item)) {
+    return (
+      <div className="mt-3 rounded-lg border border-sky-200 bg-sky-50 p-2 text-xs text-sky-800">
+        <b>AC outdoor unit: {formatCurrency(Number(item.sellingPrice) || 0)}.</b> It is billed with its indoor unit; set the discount on the indoor unit (its VSP is the whole AC set).
+      </div>
+    );
+  }
   if (selling <= 0) return null;
 
   const samePrice = !!request && Math.abs(request.price - price) < 0.01;
