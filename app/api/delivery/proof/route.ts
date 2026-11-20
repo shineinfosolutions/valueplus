@@ -23,8 +23,10 @@ function bucket(): any {
 
 /**
  * The delivery boy's photo of the delivered goods, kept in the R2 bucket (never as a public link).
- * POST (multipart: invoiceNumber, file x3, serial) saves the 3 photos on the bill; for delivery staff the first photo is the
- * scanned serial-number barcode and `serial` is its text (checked against the serials on the bill); GET ?invoiceNumber=&n=0..2 lets the Admin / Manager open one.
+ * POST (multipart: invoiceNumber, serial xN, file xN+3) saves the photos on the bill: first one photo per scanned
+ * serial-number barcode (each `serial` is its text, checked against the serials on the bill; stored as "...-scan-N"),
+ * then at least 3 photos of the delivered goods. A bill with several products has one scan per product (owner,
+ * 2026-11-20). GET ?invoiceNumber=&n= lets the Admin / Manager open one.
  */
 export async function POST(req: Request) {
   try {
@@ -36,16 +38,17 @@ export async function POST(req: Request) {
     const form = await req.formData();
     const invoiceNumber = String(form.get("invoiceNumber") || "").trim();
     const files = form.getAll("file").filter((f): f is File => f instanceof File);
-    // The barcode scanned from the serial-number sticker; its photo is the FIRST file.
-    const serial = String(form.get("serial") || "").trim();
-    if (CAMERA_ONLY_ROLES.includes(actor.role) && !serial) {
+    // The barcodes scanned from the serial-number stickers; their photos are the FIRST files, in the same order.
+    const serials = form.getAll("serial").map((v) => String(v || "").trim()).filter(Boolean);
+    const serial = serials.join(", ");
+    if (CAMERA_ONLY_ROLES.includes(actor.role) && serials.length === 0) {
       return NextResponse.json({ success: false, error: "Scan the serial number barcode first; its photo is one of the 3 photos." }, { status: 400 });
     }
     if (!invoiceNumber) return NextResponse.json({ success: false, error: "Choose the bill first." }, { status: 400 });
-    if (files.length < REQUIRED_PHOTOS) {
-      return NextResponse.json({ success: false, error: `Take ${REQUIRED_PHOTOS} photos of the delivered goods (you sent ${files.length}).` }, { status: 400 });
+    if (files.length - serials.length < REQUIRED_PHOTOS && !(serials.length === 1 && files.length >= REQUIRED_PHOTOS)) {
+      return NextResponse.json({ success: false, error: `Take ${REQUIRED_PHOTOS} photos of the delivered goods (you sent ${Math.max(0, files.length - serials.length)}).` }, { status: 400 });
     }
-    if (files.length > 6) return NextResponse.json({ success: false, error: "At most 6 photos." }, { status: 400 });
+    if (serials.length > 20 || files.length - serials.length > 6) return NextResponse.json({ success: false, error: "At most 6 photos." }, { status: 400 });
     for (const f of files) {
       if (!TYPES[f.type]) return NextResponse.json({ success: false, error: "Every photo must be a JPG, PNG or WebP image." }, { status: 400 });
       if (f.size > MAX_BYTES) return NextResponse.json({ success: false, error: "A photo is too big (8 MB at most)." }, { status: 400 });
@@ -62,13 +65,13 @@ export async function POST(req: Request) {
       return NextResponse.json({ success: false, error: "This delivery is already completed." }, { status: 409 });
     }
     // The scanned serial must be one sold on this bill (when the bill records serial numbers).
-    let serialMatched = false;
-    if (serial) {
-      const check = checkSerialOnBill(serial, invoice.items);
-      serialMatched = check.matched;
+    let serialMatched = serials.length > 0;
+    for (const one of serials) {
+      const check = checkSerialOnBill(one, invoice.items);
+      serialMatched = serialMatched && check.matched;
       if (check.billHasSerials && !check.matched) {
         return NextResponse.json(
-          { success: false, error: `The scanned serial number (${serial}) is not on bill ${invoiceNumber}. Scan the product that was sold on this bill.` },
+          { success: false, error: `The scanned serial number (${one}) is not on bill ${invoiceNumber}. Scan the product that was sold on this bill.` },
           { status: 400 }
         );
       }
@@ -81,7 +84,8 @@ export async function POST(req: Request) {
     const safe = invoiceNumber.replace(/[^A-Za-z0-9_-]/g, "_");
     const keys: string[] = [];
     for (let i = 0; i < files.length; i++) {
-      const key = `delivery-proofs/${safe}-${stamp}-${i + 1}.${TYPES[files[i].type]}`;
+      // The barcode scan photos are named "-scan-N" so the WhatsApp photo link leaves them out.
+      const key = i < serials.length ? `delivery-proofs/${safe}-${stamp}-scan-${i + 1}.${TYPES[files[i].type]}` : `delivery-proofs/${safe}-${stamp}-${i + 1}.${TYPES[files[i].type]}`;
       await r2.put(key, await files[i].arrayBuffer(), {
         httpMetadata: { contentType: files[i].type },
         customMetadata: { invoiceNumber, uploadedBy: actor.name },

@@ -1,15 +1,16 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 
 /**
- * After a delivery (immediate handover, customer took it, or the delivery boy's OTP proof): share the delivery photos
- * and a message to the shop's WhatsApp group (owner, 2026-11-19). WhatsApp lets no app post to a group by itself, so
- * this opens the phone's share sheet with the photos and the text attached; the person picks the group (WhatsApp keeps
- * it at the top after the first time). Where files cannot be shared (a computer), WhatsApp opens with the text only.
+ * After a delivery (immediate handover, customer took it, or the delivery boy's OTP proof): ONE message to the shop's
+ * WhatsApp group (owner, 2026-11-20): one picture made of all the photos (a collage, sent with the text as its
+ * caption) and a short text with a link to every photo full size (app/p/[code], no sign-in, 30 days). WhatsApp lets
+ * no app post to a group by itself, so this opens the phone's share sheet; the person picks the group. Where files
+ * cannot be shared (a computer), WhatsApp opens with the text and the link only.
  */
 export interface DeliveryShare {
   invoiceNumber: string;
@@ -27,47 +28,110 @@ const maskPhone = (p?: string) => {
   return d.length === 10 ? `${d.slice(0, 2)}xxxxxx${d.slice(-2)}` : "";
 };
 
-export function deliveryMessage(d: DeliveryShare): string {
+/** The short group message: bill, customer, products, when, who, and the photo link. */
+export function deliveryMessage(d: DeliveryShare, photoUrl?: string): string {
   const when = new Date(d.at).toLocaleString("en-IN", {
     day: "numeric",
     month: "short",
-    year: "numeric",
     hour: "numeric",
     minute: "2-digit",
     timeZone: "Asia/Kolkata",
   });
   const phone = maskPhone(d.customerPhone);
   return [
-    `✅ *Delivered*: Bill ${d.invoiceNumber}`,
-    `Customer: ${d.customerName || "—"}${phone ? ` (${phone})` : ""}`,
-    `Product${d.products.length === 1 ? "" : "s"}: ${d.products.join(", ") || "—"}`,
-    `Delivery date: ${when}`,
-    `Delivered by: ${d.by} (${d.how})`,
+    `✅ *Delivered* · ${d.invoiceNumber}`,
+    `${d.customerName || "Customer"}${phone ? ` (${phone})` : ""}`,
+    d.products.join(", ") || "—",
+    `${when} · ${d.by} (${d.how})`,
+    ...(photoUrl ? [`📷 All photos: ${photoUrl}`] : []),
   ].join("\n");
+}
+
+const loadImage = (f: File) =>
+  new Promise<HTMLImageElement>((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = reject;
+    img.src = URL.createObjectURL(f);
+  });
+
+/** All the photos in one picture: a grid of up to 9 (1, 2, 3 per row), each cropped square, 1080 px wide. */
+export async function makeCollage(files: File[]): Promise<File | null> {
+  const list = files.slice(0, 9);
+  if (list.length === 0) return null;
+  if (list.length === 1) return list[0];
+  const imgs = await Promise.all(list.map(loadImage));
+  const cols = imgs.length <= 4 ? 2 : 3;
+  const rows = Math.ceil(imgs.length / cols);
+  const gap = 6;
+  const cell = Math.floor((1080 - gap * (cols - 1)) / cols);
+  const canvas = document.createElement("canvas");
+  canvas.width = cell * cols + gap * (cols - 1);
+  canvas.height = cell * rows + gap * (rows - 1);
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  imgs.forEach((img, i) => {
+    const side = Math.min(img.naturalWidth, img.naturalHeight);
+    const sx = (img.naturalWidth - side) / 2;
+    const sy = (img.naturalHeight - side) / 2;
+    ctx.drawImage(img, sx, sy, side, side, (i % cols) * (cell + gap), Math.floor(i / cols) * (cell + gap), cell, cell);
+  });
+  const blob: Blob | null = await new Promise((r) => canvas.toBlob(r, "image/jpeg", 0.85));
+  return blob ? new File([blob], "delivery-photos.jpg", { type: "image/jpeg" }) : null;
 }
 
 export function DeliveryShareDialog({ share, onClose }: { share: DeliveryShare | null; onClose: () => void }) {
   const [busy, setBusy] = useState(false);
+  const [photoUrl, setPhotoUrl] = useState("");
+  const [collage, setCollage] = useState<File | null>(null);
+  const [preparing, setPreparing] = useState(false);
+
+  // Get the photo link and build the collage as soon as the box opens.
+  useEffect(() => {
+    setPhotoUrl("");
+    setCollage(null);
+    if (!share) return;
+    let gone = false;
+    setPreparing(true);
+    Promise.all([
+      fetch(`/api/delivery/photo-link?invoiceNumber=${encodeURIComponent(share.invoiceNumber)}`)
+        .then((r) => r.json())
+        .then((j) => (j.success ? String(j.data?.url || "") : ""))
+        .catch(() => ""),
+      makeCollage(share.files).catch(() => null),
+    ]).then(([url, pic]) => {
+      if (gone) return;
+      setPhotoUrl(url);
+      setCollage(pic);
+      setPreparing(false);
+    });
+    return () => {
+      gone = true;
+    };
+  }, [share]);
+
+  const preview = useMemo(() => (collage ? URL.createObjectURL(collage) : ""), [collage]);
   if (!share) return null;
-  const text = deliveryMessage(share);
+  const text = deliveryMessage(share, photoUrl);
 
   const send = async () => {
     setBusy(true);
     try {
       const nav: any = typeof navigator !== "undefined" ? navigator : null;
-      if (share.files.length > 0 && nav?.canShare?.({ files: share.files, text })) {
-        await nav.share({ files: share.files, text });
+      if (collage && nav?.canShare?.({ files: [collage], text })) {
+        await nav.share({ files: [collage], text });
         onClose();
         return;
       }
-      if (nav?.share && share.files.length === 0) {
+      if (nav?.share && !collage) {
         await nav.share({ text });
         onClose();
         return;
       }
-      // A computer: WhatsApp (Web) with the text; the photos are attached by hand there.
+      // A computer: WhatsApp (Web) with the text; the link opens every photo.
       window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank", "noopener");
-      if (share.files.length > 0) toast.info("This device cannot attach the photos from here: attach them in WhatsApp.");
       onClose();
     } catch (e: any) {
       // The person closed the share sheet: nothing to do.
@@ -83,21 +147,15 @@ export function DeliveryShareDialog({ share, onClose }: { share: DeliveryShare |
         <DialogHeader>
           <DialogTitle>Send to the WhatsApp group</DialogTitle>
           <DialogDescription>
-            {share.files.length} photo{share.files.length === 1 ? "" : "s"} and this message. Pick the shop&apos;s group in WhatsApp.
+            One message: {share.files.length > 1 ? `one picture of all ${share.files.length} photos` : share.files.length === 1 ? "the photo" : "no photo"} and this text. Pick the shop&apos;s group in WhatsApp.
           </DialogDescription>
         </DialogHeader>
-        <pre className="whitespace-pre-wrap rounded-lg border bg-slate-50 p-3 text-xs text-slate-800">{text}</pre>
-        {share.files.length > 0 && (
-          <div className="flex gap-1.5 overflow-x-auto">
-            {share.files.slice(0, 8).map((f, i) => (
-              <img key={i} src={URL.createObjectURL(f)} alt="" className="h-14 w-14 shrink-0 rounded-md border object-cover" />
-            ))}
-          </div>
-        )}
+        {preview && <img src={preview} alt="All the photos" className="max-h-56 w-full rounded-lg border object-contain bg-slate-50" />}
+        <pre className="whitespace-pre-wrap break-all rounded-lg border bg-slate-50 p-3 text-xs text-slate-800">{text}</pre>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>Skip</Button>
-          <Button onClick={send} disabled={busy} className="bg-emerald-600 text-white hover:bg-emerald-700">
-            {busy ? "Opening..." : "Share to WhatsApp group"}
+          <Button onClick={send} disabled={busy || preparing} className="bg-emerald-600 text-white hover:bg-emerald-700">
+            {preparing ? "Preparing..." : busy ? "Opening..." : "Share to WhatsApp group"}
           </Button>
         </DialogFooter>
       </DialogContent>

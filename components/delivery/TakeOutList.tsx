@@ -47,7 +47,8 @@ export function TakeOutList({
     try {
       const files: File[] = [];
       for (const l of r.storeExit?.lines || []) {
-        for (let n = 0; n < (Number(l.photoCount) || 0); n++) {
+        // Photo 0 of each product is its serial barcode scan: only the front, back and side photos are shared.
+        for (let n = 1; n < (Number(l.photoCount) || 0); n++) {
           const res = await fetch(`/api/delivery/store-exit?invoiceNumber=${encodeURIComponent(r.invoiceNumber)}&line=${l.lineIndex}&n=${n}`);
           if (!res.ok) continue;
           const blob = await res.blob();

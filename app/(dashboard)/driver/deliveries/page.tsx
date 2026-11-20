@@ -33,6 +33,7 @@ import { toast } from "sonner";
 import Link from "next/link";
 import { TableShimmer } from "@/components/shared/shimmer-skeleton";
 import { ExportMenu } from "@/components/shared/ExportMenu";
+import { checkSerialOnBill } from "@/lib/delivery-serial";
 import { DeliveryShareDialog, type DeliveryShare } from "@/components/delivery/DeliveryShareDialog";
 
 export default function DriverDeliveriesPage() {
@@ -57,13 +58,18 @@ export default function DriverDeliveriesPage() {
   const cameraOnly = ["driver", "courier", "delivery"].includes(String(userRole).toLowerCase());
   const REQUIRED_PHOTOS = 3;
   const [cameraOpen, setCameraOpen] = useState(false);
-  // The serial-number barcode: scanned with the camera, and its photo is one of the 3 photos.
-  const [serialScan, setSerialScan] = useState<{ code: string; photo: File } | null>(null);
+  // Step 1 (owner, 2026-11-20): every product's serial barcode / QR code is scanned first, each checked against the bill
+  // at once (key: the bill line; -1 for a bill that records no serial number, where one scan is enough). Step 2 (3 photos)
+  // opens when all are scanned, step 3 (OTP) when the photos are in.
+  const [serialScans, setSerialScans] = useState<Record<number, { code: string; photo: File }>>({});
   const [scannerOpen, setScannerOpen] = useState(false);
   const serialRequired = cameraOnly;
-  // Step 1: the scanned serial is checked against the bill at once. Step 2 (3 photos) opens when it is OK, step 3 (OTP) when the photos are in.
-  const [serialOk, setSerialOk] = useState(false);
   const [checkingSerial, setCheckingSerial] = useState(false);
+  const serialLines: { lineIndex: number; itemName: string; serialNumber: string }[] = (selectedOrder?.items || [])
+    .map((it: any, i: number) => ({ lineIndex: i, itemName: String(it.itemName || ""), serialNumber: String(it.serialNumber || "").trim() }))
+    .filter((l: any) => l.serialNumber);
+  const scanList = Object.values(serialScans);
+  const serialOk = serialLines.length > 0 ? serialLines.every((l) => serialScans[l.lineIndex]) : scanList.length > 0;
   const photosUnlocked = !serialRequired || serialOk;
   const totalPhotos = photos.length;
   const otpUnlocked = photosUnlocked && photos.length >= REQUIRED_PHOTOS;
@@ -132,17 +138,15 @@ export default function DriverDeliveriesPage() {
     setSelectedOrder(order);
     setOtpInput("");
     setPhotos([]);
-    setSerialScan(null);
-    setSerialOk(false);
+    setSerialScans({});
     setOtpModalOpen(true);
   };
 
-  // The serial barcode was read: check it against this bill straight away, before any photo is taken.
+  // A serial barcode was read: check it against this bill straight away, then tick the product it belongs to; the
+  // camera opens again while products are left to scan.
   const handleSerialScanned = async (code: string, photo: File) => {
     if (!selectedOrder) return;
     setCheckingSerial(true);
-    setSerialScan(null);
-    setSerialOk(false);
     try {
       const res = await (
         await fetch("/api/delivery/verify-serial", {
@@ -155,9 +159,25 @@ export default function DriverDeliveriesPage() {
         toast.error(res.error || "This serial number is not on the bill.");
         return;
       }
-      setSerialScan({ code, photo });
-      setSerialOk(true);
-      toast.success(res.data?.matched ? "✓ Serial number matches this bill." : "Serial scanned (this bill has no serial number to match it with).");
+      if (serialLines.length === 0) {
+        setSerialScans({ [-1]: { code, photo } });
+        toast.success("Serial scanned (this bill has no serial number to match it with).");
+        return;
+      }
+      const line = serialLines.find((l) => checkSerialOnBill(code, [{ serialNumber: l.serialNumber }]).matched);
+      if (!line) {
+        toast.error("This serial number is not on the bill.");
+        return;
+      }
+      if (serialScans[line.lineIndex]) {
+        toast.error(`${line.itemName} is already scanned. Scan the next product.`);
+      } else {
+        setSerialScans((s) => ({ ...s, [line.lineIndex]: { code, photo } }));
+        const left = serialLines.filter((l) => !serialScans[l.lineIndex]).length - 1;
+        toast.success(`✓ ${line.itemName}: serial matches.${left > 0 ? ` ${left} more to scan.` : " All scanned: now the photos."}`);
+        if (left <= 0) return;
+      }
+      setTimeout(() => setScannerOpen(true), 700);
     } catch {
       toast.error("Could not check the serial number. Please scan again.");
     } finally {
@@ -172,7 +192,7 @@ export default function DriverDeliveriesPage() {
     }
 
     if (serialRequired && !serialOk) {
-      toast.error("Scan the serial number barcode of the product first.");
+      toast.error(serialLines.length > 1 ? "Scan the serial number barcode of every product first." : "Scan the serial number barcode of the product first.");
       return;
     }
     if (totalPhotos < REQUIRED_PHOTOS) {
@@ -185,10 +205,10 @@ export default function DriverDeliveriesPage() {
       {
         const form = new FormData();
         form.append("invoiceNumber", selectedOrder.invoiceNumber);
-        // The serial barcode photo goes first, with the text that was scanned from it.
-        if (serialScan) {
-          form.append("file", serialScan.photo);
-          form.append("serial", serialScan.code);
+        // The serial barcode photos go first (one per scanned product), each with the text scanned from it.
+        for (const sc of scanList) {
+          form.append("file", sc.photo);
+          form.append("serial", sc.code);
         }
         photos.forEach((f) => form.append("file", f));
         const up = await (await fetch("/api/delivery/proof", { method: "POST", body: form })).json();
@@ -217,7 +237,7 @@ export default function DriverDeliveriesPage() {
           at: new Date(),
           by: driverName,
           how: "Delivered by delivery boy",
-          files: [...(serialScan ? [serialScan.photo] : []), ...photos],
+          files: photos,
         });
         setOtpModalOpen(false);
         fetchDriverOrders();
@@ -544,21 +564,30 @@ export default function DriverDeliveriesPage() {
             </div>
 
             <div className="p-5 space-y-4 bg-white text-left">
-              {/* STEP 1: scan the serial number barcode; it is checked against the bill at once. */}
+              {/* STEP 1: scan every product's serial barcode / QR code; each is checked against the bill at once. */}
               <div className="space-y-1.5">
-                <p className="text-xs font-black text-slate-800">1. Scan the serial number barcode {serialRequired ? "*" : <span className="font-normal text-slate-500">(optional)</span>}</p>
+                <p className="text-xs font-black text-slate-800">
+                  1. Scan {serialLines.length > 1 ? "every product's" : "the"} serial barcode / QR code {serialRequired ? "*" : <span className="font-normal text-slate-500">(optional)</span>}
+                  {serialLines.length > 1 && <span className="font-semibold text-slate-500"> ({serialLines.filter((l) => serialScans[l.lineIndex]).length} of {serialLines.length} scanned)</span>}
+                </p>
                 <div className={cn("rounded-xl border p-2.5 space-y-1.5", serialOk ? "border-emerald-300 bg-emerald-50/60" : "border-sky-200 bg-sky-50/60")}>
+                  {serialLines.map((l) => (
+                    <p key={l.lineIndex} className={cn("text-[11px] break-all", serialScans[l.lineIndex] ? "font-bold text-emerald-700" : "text-slate-600")}>
+                      {serialScans[l.lineIndex] ? "✓" : "○"} {l.itemName}
+                      {serialScans[l.lineIndex] ? <span className="font-mono"> · {serialScans[l.lineIndex].code}</span> : ""}
+                    </p>
+                  ))}
                   <div className="flex flex-wrap items-center gap-2">
-                    <Button type="button" size="sm" onClick={() => setScannerOpen(true)} disabled={checkingSerial} className="bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold">
-                      📦 {checkingSerial ? "Checking..." : serialScan ? "Scan again" : "Scan serial barcode"}
+                    <Button type="button" size="sm" onClick={() => setScannerOpen(true)} disabled={checkingSerial || (serialLines.length > 0 && serialOk)} className="bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold">
+                      📦 {checkingSerial ? "Checking..." : serialOk ? "All scanned" : scanList.length > 0 ? "Scan next product" : "Scan serial barcode"}
                     </Button>
-                    {serialScan ? (
-                      <span className="text-[11px] font-bold text-emerald-700 break-all">✓ Verified · <span className="font-mono">{serialScan.code}</span></span>
+                    {serialLines.length === 0 && serialScans[-1] ? (
+                      <span className="text-[11px] font-bold text-emerald-700 break-all">✓ Scanned · <span className="font-mono">{serialScans[-1].code}</span></span>
                     ) : (
-                      <span className="text-[11px] text-slate-500">Hold the camera over the barcode sticker</span>
+                      !serialOk && <span className="text-[11px] text-slate-500">Hold the camera over the barcode sticker</span>
                     )}
+                    {scanList.length > 0 && <Button type="button" size="sm" variant="ghost" className="text-xs" onClick={() => setSerialScans({})}>Scan again</Button>}
                   </div>
-                  {serialScan && <img src={URL.createObjectURL(serialScan.photo)} alt="Serial number barcode" className="h-16 rounded-lg object-cover border" />}
                 </div>
                 <BarcodeScanner open={scannerOpen} onClose={() => setScannerOpen(false)} onScan={handleSerialScanned} />
               </div>
@@ -567,7 +596,7 @@ export default function DriverDeliveriesPage() {
               <div className={cn("space-y-1", !photosUnlocked && "opacity-50")}>
                 <p className="text-xs font-black text-slate-800">2. Photos of the delivered goods * ({photos.length}/{REQUIRED_PHOTOS})</p>
                 <p className="text-[11px] text-slate-500">
-                  {photosUnlocked ? `Take ${REQUIRED_PHOTOS} photos with the camera${cameraOnly ? "" : " (or pick them from the gallery)"}.` : "Scan the serial number barcode first."}
+                  {photosUnlocked ? `Take ${REQUIRED_PHOTOS} photos with the camera${cameraOnly ? "" : " (or pick them from the gallery)"}.` : "Scan the serial number barcode(s) first."}
                 </p>
                 <div className="flex flex-wrap gap-2">
                   <Button type="button" size="sm" onClick={() => setCameraOpen(true)} disabled={!photosUnlocked || photos.length >= 6} className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">
@@ -597,7 +626,7 @@ export default function DriverDeliveriesPage() {
               <div className={cn("space-y-1 text-center", !otpUnlocked && "opacity-50")}>
                 <p className="text-left text-xs font-black text-slate-800">3. Customer&apos;s 4-digit OTP</p>
                 <p className="text-left text-[11px] text-slate-500">
-                  {otpUnlocked ? "Ask the customer for the OTP sent to their WhatsApp / tracking link and enter it." : "Open after the serial barcode and the 3 photos."}
+                  {otpUnlocked ? "Ask the customer for the OTP sent to their WhatsApp / tracking link and enter it." : "Open after the serial barcodes and the 3 photos."}
                 </p>
                 <Input
                   maxLength={4}

@@ -30,8 +30,8 @@ export interface StoreExitBill {
 }
 
 /**
- * Taking a bill's goods out of the store. Every product: scan its serial barcode (its photo is the first photo), then
- * take the front, back and side photos. When all products are done: the customer takes them himself, or they go for
+ * Taking a bill's goods out of the store. First every product's serial barcode / QR code is scanned (each scan's photo is
+ * that product's first photo), then each product's front, back and side photos are taken (owner, 2026-11-20). When all products are done: the customer takes them himself, or they go for
  * delivery (driver + vehicle; the customer gets the same OTP message as from the Order Dispatch screen).
  *
  * An Immediate Handover bill can be handed over in parts: only the products the customer takes now are checked and
@@ -50,9 +50,13 @@ export function StoreExitDialog({
   initialScan?: { lineIndex: number; code: string; photo: File } | null;
 }) {
   const [doneLines, setDoneLines] = useState<Record<number, string>>({});
-  const [activeLine, setActiveLine] = useState<number | null>(null);
-  const [scan, setScan] = useState<{ code: string; photo: File } | null>(null);
+  // Step 1: the scans of this sitting (product → its serial barcode and the scan's photo), photos not taken yet.
+  const [scans, setScans] = useState<Record<number, { code: string; photo: File }>>({});
+  // Step 2: the product whose front, back and side photos are being taken.
+  const [photoLine, setPhotoLine] = useState<number | null>(null);
   const [shots, setShots] = useState<File[]>([]);
+  // Immediate Handover in parts: the customer takes only the products scanned so far.
+  const [onlyScanned, setOnlyScanned] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
   const [cameraOpen, setCameraOpen] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -63,7 +67,7 @@ export function StoreExitDialog({
   const [driverPhone, setDriverPhone] = useState("");
   const [vehicleNo, setVehicleNo] = useState("");
   const [finishing, setFinishing] = useState(false);
-  // The photos saved for each product in this sitting, and the WhatsApp share offered after the goods are handed over.
+  // The front / back / side photos saved for each product in this sitting, and the WhatsApp share offered after the goods are handed over.
   const [lineFiles, setLineFiles] = useState<Record<number, File[]>>({});
   const [share, setShare] = useState<DeliveryShare | null>(null);
   const { data: session } = useSession();
@@ -80,9 +84,10 @@ export function StoreExitDialog({
     const done: Record<number, string> = {};
     for (const l of bill.storeExit?.lines || []) done[l.lineIndex] = l.serial;
     setDoneLines(done);
-    setActiveLine(initialScan ? initialScan.lineIndex : null);
-    setScan(initialScan ? { code: initialScan.code, photo: initialScan.photo } : null);
+    setScans(initialScan ? { [initialScan.lineIndex]: { code: initialScan.code, photo: initialScan.photo } } : {});
+    setPhotoLine(null);
     setShots([]);
+    setOnlyScanned(false);
     setMode(bill.deliveryStatus === "pending_handover" ? "handover" : "");
     setTakenByName(bill.customerName || "");
     setTakenByPhone(String(bill.customerPhone || "").replace(/\D/g, "").slice(-10));
@@ -92,74 +97,95 @@ export function StoreExitDialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [billNo]);
 
-  const active = bill?.products.find((p) => p.lineIndex === activeLine) || null;
   // Immediate Handover in parts: products already handed over earlier (who, when), and the checked ones not yet given.
   const handedLines = useMemo(() => {
     const m: Record<number, { at: string | null; by: string }> = {};
     for (const l of bill?.storeExit?.lines || []) if (l.handedOverAt) m[l.lineIndex] = { at: l.handedOverAt || null, by: l.handedOverBy || "" };
     return m;
   }, [bill]);
-  const readyNow = (bill?.products || []).filter((p) => doneLines[p.lineIndex] !== undefined && !handedLines[p.lineIndex]);
-  const handedCount = (bill?.products || []).filter((p) => handedLines[p.lineIndex]).length;
-  const totalCount = bill?.products.length || 0;
+  const products = bill?.products || [];
+  // Products still to check in this sitting (not checked, not handed over), those still to scan, and those scanned.
+  const pending = products.filter((p) => doneLines[p.lineIndex] === undefined && !handedLines[p.lineIndex]);
+  const toScan = pending.filter((p) => !scans[p.lineIndex]);
+  const scannedLines = pending.filter((p) => scans[p.lineIndex]);
+  // Step 2 opens once every product is scanned (or, handing over in parts, when the customer takes only the scanned ones).
+  const photosOpen = scannedLines.length > 0 && (toScan.length === 0 || (isHandover && onlyScanned));
+  const photoProduct = products.find((p) => p.lineIndex === photoLine) || scannedLines[0] || null;
+  const readyNow = products.filter((p) => doneLines[p.lineIndex] !== undefined && !handedLines[p.lineIndex]);
+  const handedCount = products.filter((p) => handedLines[p.lineIndex]).length;
+  const totalCount = products.length;
   const completesBill = readyNow.length > 0 && readyNow.length + handedCount === totalCount;
-  const allDone = !!bill && bill.products.length > 0 && bill.products.every((p) => doneLines[p.lineIndex] !== undefined);
-  const photoUrls = useMemo(() => [scan?.photo, ...shots].filter(Boolean).map((f) => URL.createObjectURL(f as File)), [scan, shots]);
+  const allDone = !!bill && products.length > 0 && products.every((p) => doneLines[p.lineIndex] !== undefined);
+  const shotUrls = useMemo(() => shots.map((f) => URL.createObjectURL(f)), [shots]);
 
-  const startLine = (lineIndex: number) => {
-    setActiveLine(lineIndex);
-    setScan(null);
-    setShots([]);
-  };
+  const matches = (code: string, p: { serialNumber: string }) => checkSerialOnBill(code, [{ serialNumber: p.serialNumber }]);
+  const hasSerial = (p: { serialNumber: string }) => !!String(p.serialNumber || "").trim();
 
+  // A scan is matched to the product of this bill that carries that serial; a product with no serial on the bill takes
+  // the scan when no product's serial matches. The camera opens again for the next product.
   const onScanned = (code: string, photo: File) => {
     setScannerOpen(false);
-    if (!active) return;
-    // The scanned serial must be one sold on this product's line (when the line records serial numbers).
-    const check = checkSerialOnBill(code, [{ serialNumber: active.serialNumber }]);
-    if (check.billHasSerials && !check.matched) {
-      toast.error(`The scanned serial (${code}) is not on "${active.itemName}". Scan the product that was sold.`);
+    const line = toScan.find((p) => hasSerial(p) && matches(code, p).matched);
+    const again = products.find((p) => hasSerial(p) && matches(code, p).matched && (scans[p.lineIndex] || doneLines[p.lineIndex] !== undefined));
+    let target = line;
+    if (!target && again) {
+      toast.error(`${code} is already scanned (${again.itemName}). Scan the next product.`);
+      if (toScan.length > 0) setTimeout(() => setScannerOpen(true), 900);
       return;
     }
-    setScan({ code, photo });
-    setShots([]);
-    toast.success(check.matched ? "✓ Serial number matches this product." : "Serial scanned (this product has no serial number on the bill to match it with).");
+    if (!target) target = toScan.find((p) => !hasSerial(p));
+    if (!target) {
+      toast.error(`The scanned serial (${code}) is not on this bill. Scan the product that was sold.`);
+      return;
+    }
+    setScans((s) => ({ ...s, [target!.lineIndex]: { code, photo } }));
+    const left = toScan.length - 1;
+    toast.success(hasSerial(target) ? `✓ ${target.itemName}: serial matches.${left > 0 ? ` ${left} more to scan.` : " All scanned: now the photos."}` : `Scanned for ${target.itemName} (no serial on the bill to match).`);
+    if (left > 0) setTimeout(() => setScannerOpen(true), 700);
   };
 
   // A product box also carries the company's EAN / UPC barcode (only digits, 8 or 12-14 long, e.g. 8905191040045),
-  // which the camera often reads before the serial number barcode. When the line has a serial number, such a code
-  // that is not that serial is skipped and the scanner keeps looking for the serial barcode.
+  // which the camera often reads before the serial number barcode. When the products left carry serial numbers, such a
+  // code that is none of them is skipped and the scanner keeps looking for the serial barcode.
   const acceptScan = (code: string): true | string => {
-    if (!active) return true;
-    const check = checkSerialOnBill(code, [{ serialNumber: active.serialNumber }]);
-    if (check.billHasSerials && !check.matched && /^(\d{8}|\d{12,14})$/.test(code.trim())) {
+    const withSerial = toScan.filter(hasSerial);
+    if (withSerial.length > 0 && !withSerial.some((p) => matches(code, p).matched) && /^(\d{8}|\d{12,14})$/.test(code.trim())) {
       return `${code} is the company barcode of the box, not the serial number. Point the camera at the serial number (S/N) barcode on the sticker.`;
     }
     return true;
   };
 
-  const saveLine = async (all: File[]) => {
-    if (!bill || !active || !scan) return;
+  const saveLine = async (lineIndex: number, all: File[]) => {
+    const p = products.find((x) => x.lineIndex === lineIndex);
+    const sc = scans[lineIndex];
+    if (!bill || !p || !sc) return;
     setSaving(true);
     try {
       const form = new FormData();
       form.append("invoiceNumber", bill.invoiceNumber);
-      form.append("lineIndex", String(active.lineIndex));
-      form.append("serial", scan.code);
-      form.append("file", scan.photo);
+      form.append("lineIndex", String(lineIndex));
+      form.append("serial", sc.code);
+      form.append("file", sc.photo);
       for (const f of all) form.append("file", f);
       const res = await (await fetch("/api/delivery/store-exit", { method: "POST", body: form })).json();
       if (!res.success) {
         toast.error(res.error || "Could not save the photos.");
         return;
       }
-      setDoneLines((d) => ({ ...d, [active.lineIndex]: scan.code }));
-      setLineFiles((m) => ({ ...m, [active.lineIndex]: [scan.photo, ...all] }));
-      setActiveLine(null);
-      setScan(null);
+      setDoneLines((d) => ({ ...d, [lineIndex]: sc.code }));
+      setLineFiles((m) => ({ ...m, [lineIndex]: all }));
+      setScans((s) => {
+        const n = { ...s };
+        delete n[lineIndex];
+        return n;
+      });
       setShots([]);
+      // The next scanned product's photos follow straight away.
+      const next = scannedLines.find((x) => x.lineIndex !== lineIndex);
+      setPhotoLine(next ? next.lineIndex : null);
+      if (next) setTimeout(() => setCameraOpen(true), 500);
       onChanged();
-      toast.success(`✓ ${active.itemName} checked.`);
+      toast.success(`✓ ${p.itemName} checked.`);
     } catch {
       toast.error("Could not save the photos. Check the connection and try again.");
     } finally {
@@ -169,9 +195,28 @@ export function StoreExitDialog({
 
   const onPhoto = (file: File) => {
     setCameraOpen(false);
+    if (!photoProduct) return;
     const next = [...shots, file];
     setShots(next);
-    if (next.length === SIDES.length) void saveLine(next);
+    if (next.length === SIDES.length) void saveLine(photoProduct.lineIndex, next);
+    else setTimeout(() => setCameraOpen(true), 400);
+  };
+
+  const redo = (lineIndex: number) => {
+    setDoneLines((d) => {
+      const n = { ...d };
+      delete n[lineIndex];
+      return n;
+    });
+    setOnlyScanned(false);
+  };
+  const unscan = (lineIndex: number) => {
+    setScans((s) => {
+      const n = { ...s };
+      delete n[lineIndex];
+      return n;
+    });
+    if (photoLine === lineIndex) setShots([]);
   };
 
   const finish = async () => {
@@ -229,7 +274,7 @@ export function StoreExitDialog({
     }
   };
 
-  const cameraTitle = shots.length < SIDES.length ? `${SIDES[shots.length]} photo of ${active?.itemName || "the product"}` : "Photo";
+  const cameraTitle = photoProduct && shots.length < SIDES.length ? `${SIDES[shots.length]} photo of ${photoProduct.itemName}` : "Photo";
 
   return (
     <>
@@ -238,79 +283,113 @@ export function StoreExitDialog({
         <DialogHeader>
           <DialogTitle>{isHandover ? "Immediate handover" : "Take out of store"} - {billNo}</DialogTitle>
           <DialogDescription>
-            {bill?.customerName}. For every product: scan its serial barcode, then take the front, back and side photos.
+            {bill?.customerName}. First scan every product's serial barcode / QR code, then take each product's front, back and side photos.
           </DialogDescription>
         </DialogHeader>
 
         {bill && (
           <div className="space-y-3">
-            {/* Step 1 and 2: each product */}
-            <div className="space-y-2">
-              {bill.products.map((p) => {
+            {/* The products: checked, scanned, or still to scan */}
+            <div className="space-y-1.5">
+              {products.map((p) => {
                 const done = doneLines[p.lineIndex] !== undefined;
-                const isActive = activeLine === p.lineIndex;
+                const sc = scans[p.lineIndex];
                 const handed = handedLines[p.lineIndex];
                 return (
-                  <div key={p.lineIndex} className={`rounded-xl border p-3 ${done ? "border-emerald-300 bg-emerald-50/60" : isActive ? "border-sky-300 bg-sky-50/60" : "border-slate-200 bg-white"}`}>
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="text-sm font-bold text-slate-800 truncate">{p.itemName} <span className="text-slate-500 font-semibold">x{p.quantity}</span></p>
-                        {handed ? (
-                          <p className="text-[11px] font-bold text-emerald-800 break-all">
-                            ✅ Handed over{handed.at ? ` on ${new Date(handed.at).toLocaleDateString("en-IN")}` : ""}{handed.by ? ` by ${handed.by}` : ""} · <span className="font-mono">{doneLines[p.lineIndex]}</span>
-                          </p>
-                        ) : (
-                          done && <p className="text-[11px] font-bold text-emerald-700 break-all">✓ Checked · <span className="font-mono">{doneLines[p.lineIndex]}</span></p>
-                        )}
-                      </div>
-                      {!isActive && !handed && (
-                        <Button size="sm" variant={done ? "outline" : "default"} disabled={!!activeLine || saving} onClick={() => startLine(p.lineIndex)}>
-                          {done ? "Redo" : "Check"}
-                        </Button>
+                  <div key={p.lineIndex} className={`flex items-center justify-between gap-2 rounded-xl border p-2.5 ${done || handed ? "border-emerald-300 bg-emerald-50/60" : sc ? "border-sky-300 bg-sky-50/60" : "border-slate-200 bg-white"}`}>
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold text-slate-800 truncate">{p.itemName} <span className="text-slate-500 font-semibold">x{p.quantity}</span></p>
+                      {handed ? (
+                        <p className="text-[11px] font-bold text-emerald-800 break-all">
+                          ✅ Handed over{handed.at ? ` on ${new Date(handed.at).toLocaleDateString("en-IN")}` : ""}{handed.by ? ` by ${handed.by}` : ""} · <span className="font-mono">{doneLines[p.lineIndex]}</span>
+                        </p>
+                      ) : done ? (
+                        <p className="text-[11px] font-bold text-emerald-700 break-all">✓ Scanned and photographed · <span className="font-mono">{doneLines[p.lineIndex]}</span></p>
+                      ) : sc ? (
+                        <p className="text-[11px] font-bold text-sky-700 break-all">📦 Scanned · <span className="font-mono">{sc.code}</span> · photos next</p>
+                      ) : (
+                        <p className="text-[11px] text-slate-500">Not scanned yet{p.serialNumber ? ` · serial ${p.serialNumber}` : ""}</p>
                       )}
                     </div>
-
-                    {isActive && (
-                      <div className="mt-3 space-y-2">
-                        <p className="text-xs font-black text-slate-800">1. Scan the serial number barcode *</p>
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <Button size="sm" variant="outline" onClick={() => setScannerOpen(true)}>📦 {scan ? "Scan again" : "Scan serial barcode"}</Button>
-                          {scan && <span className="text-[11px] font-bold text-emerald-700 break-all">✓ <span className="font-mono">{scan.code}</span></span>}
-                        </div>
-                        <p className="text-xs font-black text-slate-800">2. Front, back and side photos *</p>
-                        <p className="text-[11px] text-slate-500">{scan ? `${shots.length} of ${SIDES.length} taken${shots.length < SIDES.length ? ` - next: ${SIDES[shots.length]}` : ""}` : "Scan the serial number barcode first."}</p>
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <Button size="sm" disabled={!scan || saving || shots.length >= SIDES.length} onClick={() => setCameraOpen(true)}>
-                            📷 {shots.length === 0 ? `Take ${SIDES[0]} photo` : shots.length < SIDES.length ? `Take ${SIDES[shots.length]} photo` : "Saving..."}
-                          </Button>
-                          {shots.length > 0 && !saving && <Button size="sm" variant="ghost" onClick={() => setShots([])}>Retake photos</Button>}
-                          <Button size="sm" variant="ghost" disabled={saving} onClick={() => { setActiveLine(null); setScan(null); setShots([]); }}>Cancel</Button>
-                        </div>
-                        {photoUrls.length > 0 && (
-                          <div className="flex gap-1.5">
-                            {photoUrls.map((u, i) => (
-                              <img key={i} src={u} alt={i === 0 ? "Serial barcode" : SIDES[i - 1]} className="h-16 w-16 rounded-lg border object-cover" />
-                            ))}
-                          </div>
-                        )}
-                        {saving && <p className="text-xs font-bold text-[#30539C]">Saving the photos...</p>}
-                      </div>
+                    {done && !handed && (
+                      <Button size="sm" variant="outline" disabled={saving} onClick={() => redo(p.lineIndex)}>Redo</Button>
+                    )}
+                    {sc && !done && (
+                      <Button size="sm" variant="ghost" disabled={saving} onClick={() => unscan(p.lineIndex)}>Remove</Button>
                     )}
                   </div>
                 );
               })}
-              {bill.products.length === 0 && <p className="text-sm text-slate-500">This bill has no product to take out.</p>}
+              {products.length === 0 && <p className="text-sm text-slate-500">This bill has no product to take out.</p>}
             </div>
+
+            {/* Step 1: scan every product first */}
+            {pending.length > 0 && (
+              <div className="space-y-1.5 rounded-xl border border-sky-200 bg-sky-50/40 p-3">
+                <p className="text-xs font-black text-slate-800">
+                  1. Scan every product&apos;s serial barcode / QR code * <span className="font-semibold text-slate-500">({pending.length - toScan.length} of {pending.length} scanned)</span>
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button size="sm" disabled={toScan.length === 0 || saving} onClick={() => setScannerOpen(true)}>
+                    📦 {toScan.length === 0 ? "All scanned" : scannedLines.length === 0 ? "Scan products" : "Scan next product"}
+                  </Button>
+                  {isHandover && scannedLines.length > 0 && toScan.length > 0 && !onlyScanned && (
+                    <Button size="sm" variant="outline" onClick={() => setOnlyScanned(true)}>Customer takes only the scanned ones now</Button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Step 2: then the front, back and side photos of each scanned product */}
+            {pending.length > 0 && (
+              <div className={`space-y-1.5 rounded-xl border p-3 ${photosOpen ? "border-emerald-200 bg-emerald-50/40" : "border-slate-200 opacity-60"}`}>
+                <p className="text-xs font-black text-slate-800">2. Front, back and side photos *</p>
+                {!photosOpen ? (
+                  <p className="text-[11px] text-slate-500">Scan every product first.</p>
+                ) : (
+                  photoProduct && (
+                    <>
+                      <p className="text-[11px] text-slate-600">
+                        <b>{photoProduct.itemName}</b>: {shots.length} of {SIDES.length} taken{shots.length < SIDES.length ? ` - next: ${SIDES[shots.length]}` : ""}
+                        {scannedLines.length > 1 ? ` · ${scannedLines.length} products to photograph` : ""}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Button
+                          size="sm"
+                          className="bg-emerald-600 hover:bg-emerald-700"
+                          disabled={saving || shots.length >= SIDES.length}
+                          onClick={() => {
+                            setPhotoLine(photoProduct.lineIndex);
+                            setCameraOpen(true);
+                          }}
+                        >
+                          📷 {shots.length < SIDES.length ? `Take ${SIDES[shots.length]} photo` : "Saving..."}
+                        </Button>
+                        {shots.length > 0 && !saving && <Button size="sm" variant="ghost" onClick={() => setShots([])}>Retake photos</Button>}
+                      </div>
+                      {shotUrls.length > 0 && (
+                        <div className="flex gap-1.5">
+                          {shotUrls.map((u, i) => (
+                            <img key={i} src={u} alt={SIDES[i]} className="h-16 w-16 rounded-lg border object-cover" />
+                          ))}
+                        </div>
+                      )}
+                    </>
+                  )
+                )}
+                {saving && <p className="text-xs font-bold text-[#30539C]">Saving the photos...</p>}
+              </div>
+            )}
 
             {/* Step 3 for an Immediate Handover bill: the customer is at the counter, so it is Delivered now. */}
             {isHandover && (
               <div className="space-y-2 border-t pt-3">
                 <p className="text-xs font-black text-slate-800">
                   3. Hand the goods to {bill.customerName || "the customer"}{" "}
-                  {readyNow.length === 0 && <span className="font-normal text-slate-500">(check the products the customer is taking now)</span>}
+                  {readyNow.length === 0 && <span className="font-normal text-slate-500">(scan and photograph the products the customer is taking now)</span>}
                 </p>
                 <p className="text-[11px] text-slate-500">
-                  Billed as Immediate Handover. Check only the products the customer takes now; the rest can be handed over later.
+                  Billed as Immediate Handover. Scan only the products the customer takes now; the rest can be handed over later.
                   {handedCount > 0 ? ` Already handed over: ${handedCount} of ${totalCount}.` : ""}
                 </p>
                 <Button className="w-full bg-emerald-600 hover:bg-emerald-700" disabled={readyNow.length === 0 || finishing} onClick={finish}>
@@ -328,7 +407,7 @@ export function StoreExitDialog({
             {/* Step 3: how the goods leave */}
             {!isHandover && (
             <div className="space-y-2 border-t pt-3">
-              <p className="text-xs font-black text-slate-800">3. How are the goods leaving? {!allDone && <span className="font-normal text-slate-500">(check every product first)</span>}</p>
+              <p className="text-xs font-black text-slate-800">3. How are the goods leaving? {!allDone && <span className="font-normal text-slate-500">(scan and photograph every product first)</span>}</p>
               <div className="grid grid-cols-2 gap-2">
                 <button type="button" disabled={!allDone} onClick={() => setMode("self")} className={`rounded-xl border p-2.5 text-left text-sm font-bold disabled:opacity-40 ${mode === "self" ? "border-[#30539C] bg-blue-50" : "border-slate-200"}`}>
                   🙋 Customer takes it himself
