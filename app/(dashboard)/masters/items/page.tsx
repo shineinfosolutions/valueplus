@@ -12,6 +12,7 @@ import {
   Barcode, Hash, PlusCircle, Check, Trash, Gift, ChevronDown, ChevronUp
 } from "lucide-react";
 import { toast } from "sonner";
+import { appConfirm } from "@/components/shared/AppDialogs";
 import { PageShell } from "@/components/shared/page-shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -665,6 +666,22 @@ function ItemsPageContent() {
     return { label: "In Stock", variant: "success" as const, low: false };
   };
 
+  // One-time (owner, 2026-11-21): Admin deletes the test product Ai+ Mobile and its records (shown while any is left).
+  const isAdminOnly = userRole === "admin" || userRole === "superadmin";
+  const { data: aiPlusLeft } = useQuery({
+    queryKey: ["cleanup-ai-plus"],
+    enabled: isAdminOnly,
+    queryFn: async () => Boolean((await (await fetch("/api/admin/cleanup-ai-plus")).json())?.data?.left),
+  });
+  const deleteAiPlus = async () => {
+    if (!(await appConfirm("Delete the test product \"Ai+ Mobile (4/64) GB 4G\" for good: the product, purchase BILL-2026-0004, serial 1234, stock transfer STR-2026-3123-663 and its audit lines? Vishal Jaiswal's estimate is kept. This cannot be undone."))) return;
+    const json = await (await fetch("/api/admin/cleanup-ai-plus", { method: "POST" })).json();
+    if (!json.success) return toast.error(json.error || "Could not delete.");
+    toast.success(`Deleted: ${(json.data?.done || []).join(", ")}`);
+    queryClient.invalidateQueries({ queryKey: ["items"] });
+    queryClient.invalidateQueries({ queryKey: ["cleanup-ai-plus"] });
+  };
+
   return (
     <PageShell
       title="Master Stock & Products"
@@ -673,6 +690,11 @@ function ItemsPageContent() {
       actions={
         isSuperAdminOrAdmin ? (
           <div className="flex flex-wrap items-center gap-2">
+            {aiPlusLeft && (
+              <Button size="sm" variant="destructive" className="text-xs" onClick={deleteAiPlus}>
+                Delete test product Ai+ Mobile
+              </Button>
+            )}
             <ExportMenu
               className="text-xs"
               title="Master Stock Report"
