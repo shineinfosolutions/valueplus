@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { CameraError } from "@/components/shared/CameraHelp";
 
 /**
  * Scan the barcode on a product's serial-number sticker with the device camera. The camera stays open until a code
@@ -41,6 +42,8 @@ export function BarcodeScanner({
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [error, setError] = useState("");
+  // "Check again" after the camera was allowed in the settings: opens the camera once more.
+  const [attempt, setAttempt] = useState(0);
   const [ready, setReady] = useState(false);
   const [unclear, setUnclear] = useState(false);
   const [skipped, setSkipped] = useState("");
@@ -213,7 +216,7 @@ export function BarcodeScanner({
       if (unclearTimer) clearTimeout(unclearTimer);
       controls?.stop();
     };
-  }, [open]);
+  }, [open, attempt]);
 
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) onClose(); }}>
@@ -223,7 +226,7 @@ export function BarcodeScanner({
           <DialogDescription>Hold the camera steady over the barcode on the serial number sticker. It is read by itself.</DialogDescription>
         </DialogHeader>
         {error ? (
-          <p className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800">{error}</p>
+          <CameraError error={error} onRetry={() => setAttempt((n) => n + 1)} />
         ) : (
           <div className="relative">
             <video ref={videoRef} playsInline muted className="w-full rounded-xl bg-black" />

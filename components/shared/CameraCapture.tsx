@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { CameraError } from "@/components/shared/CameraHelp";
 
 /**
  * Take a photo with the device camera (a phone's, or a computer's webcam) and hand back a JPEG file.
@@ -24,6 +25,8 @@ export function CameraCapture({
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const [error, setError] = useState("");
+  // "Check again" after the camera was allowed in the settings: opens the camera once more.
+  const [attempt, setAttempt] = useState(0);
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
@@ -54,7 +57,7 @@ export function CameraCapture({
       streamRef.current?.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
     };
-  }, [open, facing]);
+  }, [open, facing, attempt]);
 
   const snap = () => {
     const v = videoRef.current;
@@ -84,7 +87,7 @@ export function CameraCapture({
           <DialogDescription>Hold the camera steady and press Take photo.</DialogDescription>
         </DialogHeader>
         {error ? (
-          <p className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800">{error}</p>
+          <CameraError error={error} onRetry={() => setAttempt((n) => n + 1)} />
         ) : (
           <video ref={videoRef} playsInline muted className="w-full rounded-xl bg-black" style={facing === "user" ? { transform: "scaleX(-1)" } : undefined} />
         )}
