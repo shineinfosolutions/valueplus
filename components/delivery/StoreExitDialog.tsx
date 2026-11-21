@@ -26,6 +26,8 @@ export interface StoreExitBill {
   products: { lineIndex: number; itemName: string; quantity: number; serialNumber: string }[];
   /** The delivery charge as billed (who pays, and the amount when the customer pays). */
   billedDelivery?: { paidBy: "us" | "customer"; charge: number };
+  /** Where the goods go (the bill's delivery address, else the customer's). */
+  deliveryAddress?: string;
   storeExit: null | {
     lines: { lineIndex: number; serial: string; serialMatched: boolean; handedOverAt?: string | null; handedOverBy?: string }[];
   };
@@ -71,6 +73,11 @@ export function StoreExitDialog({
   // Who pays the delivery, asked again here (owner, 2026-11-21); "us": what we pay the driver.
   const [paidBy, setPaidBy] = useState<"us" | "customer">("us");
   const [deliveryCost, setDeliveryCost] = useState("");
+  // A new delivery address, typed at Send for delivery / a handover our driver takes (owner, 2026-11-21).
+  const [addrEditing, setAddrEditing] = useState(false);
+  const [addrStreet, setAddrStreet] = useState("");
+  const [addrCity, setAddrCity] = useState("");
+  const [addrPin, setAddrPin] = useState("");
   const [finishing, setFinishing] = useState(false);
   // The front / back / side photos saved for each product in this sitting, and the WhatsApp share offered after the goods are handed over.
   const [lineFiles, setLineFiles] = useState<Record<number, File[]>>({});
@@ -101,6 +108,10 @@ export function StoreExitDialog({
     setVehicleNo("");
     setPaidBy(bill.billedDelivery?.paidBy || "us");
     setDeliveryCost("");
+    setAddrEditing(false);
+    setAddrStreet("");
+    setAddrCity("");
+    setAddrPin("");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [billNo]);
 
@@ -244,6 +255,7 @@ export function StoreExitDialog({
             driverPhone,
             vehicleNo,
             ...(mode === "handover" || mode === "delivery" ? { deliveryPaidBy: paidBy, deliveryCost: paidBy === "us" ? Number(deliveryCost) || 0 : 0 } : {}),
+            ...(addrEditing && (mode === "delivery" || (mode === "handover" && paidBy === "us")) ? { newAddress: { street: addrStreet, city: addrCity, pin: addrPin } } : {}),
           }),
         })
       ).json();
@@ -354,6 +366,54 @@ export function StoreExitDialog({
             <Label className="text-xs">Delivery charge we pay the driver (₹) *</Label>
             <Input type="number" min="0" inputMode="decimal" value={deliveryCost} onChange={(e) => setDeliveryCost(e.target.value)} className={Number(deliveryCost) > 0 ? "" : "border-rose-300"} />
           </div>
+        </div>
+      )}
+    </div>
+  );
+
+  // The delivery address, with "Change address" (only the bill's delivery address changes, not the customer's own).
+  const addrBad = addrEditing && (addrStreet.trim().length < 5 || (addrPin.replace(/\D/g, "") !== "" && addrPin.replace(/\D/g, "").length !== 6));
+  const addressBlock = (
+    <div className="space-y-1.5 rounded-xl border border-slate-200 bg-white p-2.5">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className="text-xs font-black text-slate-800">Delivery address</p>
+          <p className="text-[11px] text-slate-600 break-words">{bill?.deliveryAddress || "No address on the bill."}</p>
+        </div>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="h-7 shrink-0 text-xs"
+          onClick={() => {
+            if (!addrEditing) {
+              setAddrStreet(bill?.deliveryAddress || "");
+              setAddrCity("");
+              setAddrPin("");
+            }
+            setAddrEditing(!addrEditing);
+          }}
+        >
+          {addrEditing ? "Keep old address" : "Change address"}
+        </Button>
+      </div>
+      {addrEditing && (
+        <div className="space-y-1.5">
+          <div>
+            <Label className="text-xs">New address (house, street, area) *</Label>
+            <Input value={addrStreet} onChange={(e) => setAddrStreet(e.target.value)} className={addrStreet.trim().length < 5 ? "border-rose-300" : ""} />
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <Label className="text-xs">City</Label>
+              <Input value={addrCity} onChange={(e) => setAddrCity(e.target.value)} />
+            </div>
+            <div>
+              <Label className="text-xs">PIN code</Label>
+              <Input value={addrPin} inputMode="numeric" maxLength={6} onChange={(e) => setAddrPin(e.target.value.replace(/\D/g, ""))} />
+            </div>
+          </div>
+          <p className="text-[10px] text-slate-500">Saved as this bill&apos;s delivery address when the goods leave. The customer&apos;s own address is not changed.</p>
         </div>
       )}
     </div>
@@ -478,7 +538,8 @@ export function StoreExitDialog({
                   {handedCount > 0 ? ` Already handed over: ${handedCount} of ${totalCount}.` : ""}
                 </p>
                 {readyNow.length > 0 && chargeBlock(true)}
-                <Button className="w-full bg-emerald-600 hover:bg-emerald-700" disabled={readyNow.length === 0 || finishing || chargeMissing} onClick={finish}>
+                {readyNow.length > 0 && paidBy === "us" && addressBlock}
+                <Button className="w-full bg-emerald-600 hover:bg-emerald-700" disabled={readyNow.length === 0 || finishing || chargeMissing || (paidBy === "us" && addrBad)} onClick={finish}>
                   {finishing
                     ? "Saving..."
                     : readyNow.length === 0
@@ -533,11 +594,12 @@ export function StoreExitDialog({
                     <Input value={vehicleNo} onChange={(e) => setVehicleNo(e.target.value.toUpperCase())} />
                   </div>
                   {chargeBlock(false)}
+                  {addressBlock}
                   <p className="text-[11px] text-slate-500">The customer gets the delivery OTP on WhatsApp, as from the Order Dispatch screen.</p>
                 </div>
               )}
 
-              <Button className="w-full" disabled={!allDone || !mode || finishing || (mode === "delivery" && chargeMissing)} onClick={finish}>
+              <Button className="w-full" disabled={!allDone || !mode || finishing || (mode === "delivery" && (chargeMissing || addrBad))} onClick={finish}>
                 {finishing ? "Saving..." : mode === "delivery" ? "Out for delivery & send OTP" : mode === "self" ? "Customer took the goods" : "Finish"}
               </Button>
             </div>

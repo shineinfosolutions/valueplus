@@ -7,6 +7,7 @@ import AuditLog from "@/models/AuditLog";
 import { getActor } from "@/lib/requirePermission";
 import { checkSerialOnBill } from "@/lib/delivery-serial";
 import { billedDelivery, deliveryChargeRecord } from "@/lib/delivery-charge";
+import { deliveryAddressOf, deliveryAddressRecord } from "@/lib/delivery-address";
 import { markOutForDelivery } from "@/lib/delivery-dispatch";
 import { normPerson } from "@/lib/lead-share";
 
@@ -94,7 +95,7 @@ function metaOf(invoice: any) {
 }
 
 const LIST_FIELDS =
-  "invoiceNumber date customerName customerPhone salesExecutive deliveryStatus dispatchType financeProvider items.itemName items.quantity items.serialNumber items.salesExecutive storeExit freightPaidBy freightCharges shippingCharges deliveryPaidBy deliveryCostByUs";
+  "invoiceNumber date customerName customerPhone salesExecutive deliveryStatus dispatchType financeProvider items.itemName items.quantity items.serialNumber items.salesExecutive storeExit freightPaidBy freightCharges shippingCharges deliveryPaidBy deliveryCostByUs shippingAddress customerAddress customerCity";
 
 /** One bill as the take-out / handover screens show it. */
 function rowOf(r: any) {
@@ -116,6 +117,8 @@ function rowOf(r: any) {
     storeExit: metaOf(r),
     // The delivery charge as billed (shown when "Paid by customer" is chosen at handover / delivery).
     billedDelivery: billedDelivery(r),
+    // Where the goods go (it can be changed at Send for delivery / a handover our driver takes).
+    deliveryAddress: deliveryAddressOf(r),
   };
 }
 
@@ -350,9 +353,38 @@ async function finish(req: Request, actor: { id: string; name: string; role: str
     }
   }
 
+  // A changed delivery address (Send for delivery, or a handover our driver takes): the bill's delivery address only.
+  let logAddress: () => Promise<any> = async () => {};
+  if (body.newAddress && (mode === "delivery" || (mode === "handover" && chargeRecord.deliveryPaidBy === "us"))) {
+    const addr = deliveryAddressRecord(body.newAddress);
+    if (!addr.ok) return NextResponse.json({ success: false, error: addr.error }, { status: 400 });
+    const oldAddress = deliveryAddressOf(invoice);
+    if (addr.text !== oldAddress) {
+      Object.assign(chargeRecord, addr.record);
+      // Written to the bill's history once the goods have actually left (below).
+      logAddress = () => AuditLog.create({
+        action: "delivery.address.change",
+        entityType: "Invoice",
+        entityRef: invoiceNumber,
+        entityId: String(invoice._id),
+        partyName: invoice.customerName || "",
+        reason: `Delivery address changed from "${oldAddress || "—"}" to "${addr.text}"`,
+        performedBy: actor.name,
+        performedByUserId: actor.id,
+        performedByRole: actor.role,
+        pinVerified: false,
+        metadata: { from: oldAddress, to: addr.text, mode },
+      }).catch(() => {});
+    }
+  }
+
   // Immediate handover, in one go or in parts: the products checked now are handed over; the bill is Delivered once
   // every product has been handed over.
-  if (mode === "handover") return await handOver(invoice, actor, chargeRecord);
+  if (mode === "handover") {
+    const res = await handOver(invoice, actor, chargeRecord);
+    if (res.status === 200) await logAddress();
+    return res;
+  }
 
   const done = new Set((invoice.storeExit?.lines || []).map((l: any) => l.lineIndex));
   const missing = productLines(invoice).filter((p) => !done.has(p.lineIndex));
@@ -412,6 +444,7 @@ async function finish(req: Request, actor: { id: string; name: string; role: str
     metadata: { mode, products: (invoice.storeExit?.lines || []).length, serialsMatched: (invoice.storeExit?.lines || []).every((l: any) => l.serialMatched) },
   }).catch(() => {});
 
+  await logAddress();
   return NextResponse.json({ success: true, mode, data });
 }
 
