@@ -177,6 +177,9 @@ export interface IInvoice extends Document {
   dueClearedAt?: string;
   dueClearedMode?: string;
   dueClearedBy?: string;
+  /** The last WhatsApp payment reminder from the dues list (owner, 2026-11-21): when and by whom. */
+  dueReminderAt?: Date | string;
+  dueReminderBy?: string;
   dueClearedBankAccountId?: string;
   dueClearedBankAccount?: string;
   // Advance Payment & Pre-Booking Adjustment
@@ -420,6 +423,8 @@ const InvoiceSchema = new Schema<IInvoice>(
     dueClearedAt: { type: String },
     dueClearedMode: { type: String },
     dueClearedBy: { type: String },
+    dueReminderAt: { type: Date },
+    dueReminderBy: { type: String },
     dueClearedNotes: { type: String },
     dueClearedTxnId: { type: String },
     dueClearedBankAccountId: { type: String },

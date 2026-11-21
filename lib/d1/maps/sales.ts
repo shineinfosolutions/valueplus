@@ -158,6 +158,8 @@ export const INVOICE_FIELDS: FieldDef[] = [
   ["dueClearedAt", "text"],
   ["dueClearedMode", "text"],
   ["dueClearedBy", "text"],
+  ["dueReminderAt", "date"],
+  ["dueReminderBy", "text"],
   ["dueClearedNotes", "text"],
   ["dueClearedTxnId", "text"],
   ["dueClearedBankAccountId", "text"],

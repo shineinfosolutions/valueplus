@@ -108,6 +108,7 @@ Out of the U1 write area on purpose (§6.6 lists some of them under U1, but othe
 | 1 | app/api/invoices (+ lib/invoice-full-edit.ts, lib/sale-cost.ts, lib/finance-do.ts, lib/change-requests.ts, lib/stock.ts) | POST, PUT, DELETE | invoices, customers, items (stock), customer_advances, payment_transactions, serial_numbers, estimates, leads, staff_tasks, deleted_invoices, finance_transactions, billing_companies, audit_logs, notifications, store_activity_approvals | not done |
 | 2 | app/api/invoices/print | POST | invoices (print log) | not done |
 | 3 | app/api/invoices/gst-fix | POST | invoices, items, audit_logs | not done |
+| 3b | app/api/invoices/due-reminder (2026-11-21) | POST | invoices (dueReminderAt, dueReminderBy) | not done |
 | 4 | app/api/orders | POST | invoices / sales_orders | not done |
 | 5 | app/api/payments (+ lib/payment-change.ts) | POST, PUT, DELETE | payment_transactions, invoices, customers, audit_logs, store_activity_approvals | not done |
 | 6 | app/api/finance (+ lib/financeSettlement.ts) | POST, PUT | finance_transactions, invoices, bank_accounts, payment_transactions, customers | not done |

@@ -68,6 +68,9 @@ import { ProductLedgerModal } from "@/components/ProductLedgerModal";
 import { ExportMenu } from "@/components/shared/ExportMenu";
 import { isFinanceInvoice } from "@/lib/payment-modes";
 import { todayInIndia } from "@/lib/today";
+import { openWhatsApp } from "@/lib/whatsapp-open";
+import { dueReminderMessage, remindedLabel } from "@/lib/due-reminder";
+import { istDateOf } from "@/lib/ist";
 
 // recharts (~110 kB) loads with the charts, not with the page; the placeholder keeps each chart's box filled meanwhile.
 const DashboardTrendChart = dynamic(
@@ -4350,6 +4353,33 @@ export default function DashboardPage() {
                             )}
                           </td>
                           <td className="p-3 text-right">
+                            {/* WhatsApp payment reminder to the customer (owner, 2026-11-21); not for a finance payout. */}
+                            {!isCleared && !isFinanceRow && (
+                              <div className="mb-1 inline-flex flex-col items-end gap-0.5 mr-1.5 align-middle">
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={String(inv.customerPhone || "").replace(/\D/g, "").length < 10}
+                                  title={String(inv.customerPhone || "").replace(/\D/g, "").length < 10 ? "No customer mobile number on this bill" : "Send a payment reminder on WhatsApp"}
+                                  onClick={() => {
+                                    openWhatsApp(inv.customerPhone, dueReminderMessage(inv, todayInIndia()));
+                                    const at = new Date().toISOString();
+                                    setDueInvoices((list) => list.map((x: any) => (x.invoiceNumber === inv.invoiceNumber ? { ...x, dueReminderAt: at } : x)));
+                                    fetch("/api/invoices/due-reminder", {
+                                      method: "POST",
+                                      headers: { "Content-Type": "application/json" },
+                                      body: JSON.stringify({ invoiceNumber: inv.invoiceNumber }),
+                                    }).catch(() => {});
+                                  }}
+                                  className="h-8 px-3 text-xs font-bold border-emerald-300 text-emerald-700 hover:bg-emerald-50"
+                                >
+                                  💬 Remind
+                                </Button>
+                                {inv.dueReminderAt && (
+                                  <span className="text-[9px] font-semibold text-slate-500">{remindedLabel(inv.dueReminderAt, todayInIndia(), istDateOf)}</span>
+                                )}
+                              </div>
+                            )}
                             {!isCleared ? (
                               <Button
                                 size="sm"
