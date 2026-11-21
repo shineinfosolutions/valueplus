@@ -135,7 +135,8 @@ async function main() {
     for (const spec of MASTER_SPECS) {
       const cols = (await all(db, `PRAGMA table_info(${spec.table})`)).map((c) => c.name);
       const want = tableColumns(spec);
-      check(JSON.stringify(cols) === JSON.stringify(want), `${spec.table}: columns match the mapping (${cols.length})`);
+      // Compared as sets: a column added later by ALTER TABLE (e.g. items.subCategory, 0016) sits at the end of the table.
+      check(JSON.stringify([...cols].sort()) === JSON.stringify([...want].sort()), `${spec.table}: columns match the mapping (${cols.length})`);
       check(want.length <= 100, `${spec.table}: ${want.length} columns, under D1's 100 and so one row per statement fits 100 params`);
       for (const child of spec.children || []) {
         const ccols = (await all(db, `PRAGMA table_info(${child.table})`)).map((c) => c.name);

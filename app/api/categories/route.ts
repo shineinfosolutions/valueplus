@@ -8,7 +8,7 @@ import { readWithShadow } from "@/lib/d1/shadow";
 import { listCategoriesWithCounts } from "@/lib/repo/masters/lists";
 import { MASTER_COMPARE } from "@/lib/repo/masters/compare";
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
     // Master-data read through the D1 switch (lib/d1/shadow.ts): MongoDB, MongoDB compared with D1, or D1.
     const categoriesWithItemCount = await readWithShadow(
@@ -30,7 +30,11 @@ export async function GET() {
       { compare: MASTER_COMPARE["categories.list"] }
     );
 
-    return NextResponse.json({ success: true, data: categoriesWithItemCount });
+    // Sub-categories (a parentId) are left out unless ?all=1 (Masters > Categories and the sub-category pickers), so
+    // every category list stays as it was (owner, 2026-11-21).
+    const all = new URL(req.url).searchParams.get("all") === "1";
+    const data = all ? categoriesWithItemCount : (categoriesWithItemCount as any[]).filter((c: any) => !c.parentId);
+    return NextResponse.json({ success: true, data });
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
   }

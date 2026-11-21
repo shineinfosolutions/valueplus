@@ -17,6 +17,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { TableShimmer } from "@/components/shared/shimmer-skeleton";
+import { useSession } from "next-auth/react";
 
 export default function CategoriesPage() {
   const queryClient = useQueryClient();
@@ -25,18 +26,49 @@ export default function CategoriesPage() {
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
   const [editingCategory, setEditingCategory] = useState<any | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [formData, setFormData] = useState({ name: "", description: "", status: "active" });
+  // parentId: set when adding / editing a sub-category (owner, 2026-11-21).
+  const [formData, setFormData] = useState({ name: "", description: "", status: "active", parentId: "" });
+  const { data: session } = useSession();
+  const isAdmin = ["admin", "superadmin"].includes(String((session?.user as any)?.role || "").toLowerCase());
 
-  const { data: categories = [], isLoading: loading, isError } = useQuery({
-    queryKey: ["categories"],
+  // Every category with its sub-categories (sub-categories have a parentId).
+  const { data: allCategories = [], isLoading: loading, isError } = useQuery({
+    queryKey: ["categories", "all"],
     queryFn: async () => {
-      const res = await fetch("/api/categories");
+      const res = await fetch("/api/categories?all=1");
       if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
       const json = await res.json();
       if (!json.success) throw new Error(json.error || "Failed to fetch categories");
       return json.data;
     },
     retry: 2,
+  });
+
+  const categories = useMemo(() => (Array.isArray(allCategories) ? allCategories.filter((c: any) => !c.parentId) : []), [allCategories]);
+  const subsOf = (cat: any) =>
+    (Array.isArray(allCategories) ? allCategories : [])
+      .filter((c: any) => String(c.parentId || "") === String(cat._id || cat.id))
+      .sort((a: any, b: any) => String(a.name).localeCompare(String(b.name)));
+  const [parentForForm, setParentForForm] = useState<any | null>(null);
+
+  // One-time fill of the ACs' sub-categories (Admin): how many Air Conditioners have none yet.
+  const { data: acFill } = useQuery({
+    queryKey: ["categories", "ac-fill"],
+    enabled: isAdmin,
+    queryFn: async () => (await (await fetch("/api/categories/ac-fill")).json())?.data || null,
+  });
+  const fillMutation = useMutation({
+    mutationFn: async () => {
+      const json = await (await fetch("/api/categories/ac-fill", { method: "POST" })).json();
+      if (!json.success) throw new Error(json.error || "Could not fill the sub-categories");
+      return json.data;
+    },
+    onSuccess: (d: any) => {
+      toast.success(`Done: ${d.split} Split AC, ${d.window} Window AC.`);
+      queryClient.invalidateQueries({ queryKey: ["categories"] });
+      queryClient.invalidateQueries({ queryKey: ["items"] });
+    },
+    onError: (e: any) => toast.error(e.message),
   });
 
   const filtered = useMemo(() => {
@@ -48,15 +80,17 @@ export default function CategoriesPage() {
     );
   }, [categories, search]);
 
-  const openAdd = () => {
+  const openAdd = (parent: any = null) => {
     setEditingCategory(null);
-    setFormData({ name: "", description: "", status: "active" });
+    setParentForForm(parent);
+    setFormData({ name: "", description: "", status: "active", parentId: parent ? String(parent._id || parent.id) : "" });
     setIsFormOpen(true);
   };
 
   const openEdit = (cat: any) => {
     setEditingCategory(cat);
-    setFormData({ name: cat.name, description: cat.description || "", status: cat.status });
+    setParentForForm(cat.parentId ? (allCategories as any[]).find((c: any) => String(c._id || c.id) === String(cat.parentId)) || null : null);
+    setFormData({ name: cat.name, description: cat.description || "", status: cat.status, parentId: cat.parentId ? String(cat.parentId) : "" });
     setIsFormOpen(true);
   };
 
@@ -116,7 +150,8 @@ export default function CategoriesPage() {
       toast.error("Category name is required");
       return;
     }
-    saveMutation.mutate(formData);
+    const { parentId, ...rest } = formData;
+    saveMutation.mutate(parentId ? { ...rest, parentId } : rest);
   };
 
   const confirmDelete = (id: string) => {
@@ -144,7 +179,7 @@ export default function CategoriesPage() {
             }))}
             filename="categories"
           />
-          <Button size="sm" onClick={openAdd}>
+          <Button size="sm" onClick={() => openAdd()}>
             <Plus className="w-4 h-4 mr-1.5" /> Add Category
           </Button>
         </div>
@@ -203,6 +238,29 @@ export default function CategoriesPage() {
                 <div className="flex-1 min-w-[140px]">
                   <p className="font-semibold text-foreground">{cat.name}</p>
                   <p className="text-xs text-muted-foreground">{cat.description}</p>
+                  {/* Sub-categories (optional on a product) */}
+                  <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                    {subsOf(cat).map((sub: any) => (
+                      <span key={sub._id || sub.id} className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${sub.status === "inactive" ? "border-slate-200 text-slate-400" : "border-[#3F63AD]/30 bg-[#3F63AD]/5 text-[#30539C]"}`}>
+                        {sub.name}
+                        <button type="button" title="Edit sub-category" onClick={() => openEdit(sub)} className="text-slate-400 hover:text-[#30539C]"><Edit className="h-3 w-3" /></button>
+                        <button type="button" title="Delete sub-category" onClick={() => confirmDelete(sub._id || sub.id)} className="text-slate-400 hover:text-red-600"><Trash2 className="h-3 w-3" /></button>
+                      </span>
+                    ))}
+                    <button type="button" onClick={() => openAdd(cat)} className="rounded-full border border-dashed border-slate-300 px-2 py-0.5 text-[11px] font-semibold text-slate-500 hover:border-[#3F63AD] hover:text-[#30539C]">
+                      + Add sub-category
+                    </button>
+                    {isAdmin && /^air conditioners?$/i.test(String(cat.name || "").trim()) && Number(acFill?.toFill) > 0 && (
+                      <button
+                        type="button"
+                        disabled={fillMutation.isPending}
+                        onClick={() => fillMutation.mutate()}
+                        className="rounded-full bg-emerald-600 px-2.5 py-0.5 text-[11px] font-bold text-white hover:bg-emerald-700"
+                      >
+                        {fillMutation.isPending ? "Filling..." : `Fill Split / Window on ${acFill.toFill} ACs`}
+                      </button>
+                    )}
+                  </div>
                 </div>
                 <div className="text-sm text-muted-foreground font-medium">{cat.items || 0} items</div>
                 <Badge variant={cat.status === "active" ? "success" : "secondary"}>
@@ -232,7 +290,7 @@ export default function CategoriesPage() {
         <DialogContent className="max-w-2xl p-0 rounded-2xl border-none shadow-2xl overflow-y-auto">
           <DialogHeader className="sr-only">
             <DialogTitle>
-              {editingCategory ? "Edit Product Category" : "Add Product Category"}
+              {parentForForm ? (editingCategory ? "Edit Sub-category" : "Add Sub-category") : editingCategory ? "Edit Product Category" : "Add Product Category"}
             </DialogTitle>
           </DialogHeader>
           {/* Visual Header */}
@@ -242,10 +300,10 @@ export default function CategoriesPage() {
             </div>
             <div>
               <h3 className="text-xl font-bold tracking-tight">
-                {editingCategory ? "Edit Product Category" : "Add Product Category"}
+                {parentForForm ? (editingCategory ? "Edit Sub-category" : "Add Sub-category") : editingCategory ? "Edit Product Category" : "Add Product Category"}
               </h3>
               <p className="text-xs text-slate-300 mt-0.5">
-                Organize your mobile &amp; electronics stock items into categories
+                {parentForForm ? `Under ${parentForForm.name} (optional on a product)` : "Organize your mobile & electronics stock items into categories"}
               </p>
             </div>
           </div>
@@ -254,9 +312,9 @@ export default function CategoriesPage() {
             <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-4">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="space-y-1.5 md:col-span-2">
-                  <Label className="text-xs font-semibold text-slate-700">Category Name *</Label>
+                  <Label className="text-xs font-semibold text-slate-700">{parentForForm ? "Sub-category Name *" : "Category Name *"}</Label>
                   <Input
-                    placeholder="e.g. Smartwatches & Wearables"
+                    placeholder={parentForForm ? "e.g. Split AC" : "e.g. Smartwatches & Wearables"}
                     value={formData.name}
                     onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                     className="bg-slate-50 border-slate-300"

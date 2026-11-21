@@ -24,6 +24,8 @@ export default function StockReportPage() {
   // The product whose purchase / sales history is open (click a row).
   const [historyOf, setHistoryOf] = useState<any | null>(null);
   const [category, setCategory] = useState("all");
+  // Sub-category under the chosen product type (owner, 2026-11-21), e.g. Air Conditioners > Split AC.
+  const [subCategory, setSubCategory] = useState("all");
   const [view, setView] = useState<StockView>("all");
   const [search, setSearch] = useState("");
   const [limit, setLimit] = useState(PAGE_SIZE);
@@ -59,6 +61,7 @@ export default function StockReportPage() {
       .filter((i: any) => {
         if (brand !== "all" && String(i.brand || "").trim().toLowerCase() !== brand.toLowerCase()) return false;
         if (category !== "all" && String(i.category || "").trim().toLowerCase() !== category.toLowerCase()) return false;
+        if (category !== "all" && subCategory !== "all" && String(i.subCategory || "").trim().toLowerCase() !== subCategory.toLowerCase()) return false;
         const s = stockOf(i);
         if (view === "in" && s <= 0) return false;
         if (view === "out" && s > 0) return false;
@@ -67,7 +70,14 @@ export default function StockReportPage() {
         return true;
       })
       .sort((a: any, b: any) => String(a.brand || "").localeCompare(String(b.brand || "")) || String(a.name).localeCompare(String(b.name)));
-  }, [items, brand, category, view, search]);
+  }, [items, brand, category, subCategory, view, search]);
+  const subCategories = useMemo(
+    () =>
+      category === "all"
+        ? []
+        : [...new Set<string>(items.filter((i: any) => String(i.category || "").trim().toLowerCase() === category.toLowerCase()).map((i: any) => String(i.subCategory || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b)),
+    [items, category]
+  );
 
   const totals = useMemo(
     () => ({
@@ -80,7 +90,7 @@ export default function StockReportPage() {
   );
 
   const filtered = brand !== "all" || category !== "all" || view !== "all" || search.trim() !== "";
-  const reset = () => { setBrand("all"); setCategory("all"); setView("all"); setSearch(""); setLimit(PAGE_SIZE); };
+  const reset = () => { setBrand("all"); setCategory("all"); setSubCategory("all"); setView("all"); setSearch(""); setLimit(PAGE_SIZE); };
 
   return (
     <PageShell title="Stock Report" description="Stock, selling price and VSP of every product — filter by brand and product type, or search.">
@@ -122,7 +132,7 @@ export default function StockReportPage() {
           </div>
           <div>
             <Label className="text-[10px] uppercase font-bold text-slate-500">Product type</Label>
-            <Select value={category} onValueChange={(v) => { setCategory(v); setLimit(PAGE_SIZE); }}>
+            <Select value={category} onValueChange={(v) => { setCategory(v); setSubCategory("all"); setLimit(PAGE_SIZE); }}>
               <SelectTrigger className="w-[190px] mt-1 h-9 text-xs bg-slate-50 border-slate-300"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All products</SelectItem>
@@ -130,6 +140,18 @@ export default function StockReportPage() {
               </SelectContent>
             </Select>
           </div>
+          {subCategories.length > 0 && (
+            <div>
+              <Label className="text-[10px] uppercase font-bold text-slate-500">Sub-category</Label>
+              <Select value={subCategory} onValueChange={(v) => { setSubCategory(v); setLimit(PAGE_SIZE); }}>
+                <SelectTrigger className="w-[160px] mt-1 h-9 text-xs bg-slate-50 border-slate-300"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All</SelectItem>
+                  {subCategories.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
           <div>
             <Label className="text-[10px] uppercase font-bold text-slate-500">Stock</Label>
             <Select value={view} onValueChange={(v) => { setView(v as StockView); setLimit(PAGE_SIZE); }}>
@@ -154,6 +176,7 @@ export default function StockReportPage() {
                 "VP Code": i.vpCode || i.code || "",
                 Brand: i.brand || "",
                 Category: i.category || "",
+                "Sub-category": i.subCategory || "",
                 "Total Stock": stockOf(i),
                 Showroom: Number(i.showroomStock) || 0,
                 Godown: Number(i.godownStock) || 0,
@@ -204,7 +227,10 @@ export default function StockReportPage() {
                           <span className="font-mono text-[10px] text-blue-600">VP: {i.vpCode || i.code || "—"}</span>
                         </td>
                         <td className="p-3 font-semibold text-slate-700">{i.brand || "—"}</td>
-                        <td className="p-3 text-slate-600">{i.category || "—"}</td>
+                        <td className="p-3 text-slate-600">
+                          {i.category || "—"}
+                          {i.subCategory && <span className="block text-[11px] font-semibold text-[#30539C]">{i.subCategory}</span>}
+                        </td>
                         <td className={`p-3 text-right font-mono font-black ${s <= 0 ? "text-red-600" : s <= (Number(i.reorderLevel) || 5) ? "text-amber-600" : "text-slate-900"}`}>{s}</td>
                         <td className="p-3 text-right font-mono text-slate-600">{Number(i.showroomStock) || 0}</td>
                         <td className="p-3 text-right font-mono text-slate-600">{Number(i.godownStock) || 0}</td>

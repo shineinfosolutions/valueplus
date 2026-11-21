@@ -52,12 +52,14 @@ import { BILLING_ENTITY_LIST, entityOf } from "@/lib/billing-entity";
 import { BrandSelect } from "@/components/shared/brand-select";
 import { useSession } from "next-auth/react";
 import { buildAcSets } from "@/lib/ac-pair";
+import { SubCategorySelect } from "@/components/shared/SubCategorySelect";
 import { AcSetVsp } from "@/components/shared/AcSetVsp";
 
 interface ItemFormData {
   name: string;
   code: string;
   category: string;
+  subCategory: string;
   brand: string;
   unit: string;
   hsn: string;
@@ -86,6 +88,7 @@ const EMPTY_FORM: ItemFormData = {
   name: "",
   code: "",
   category: "",
+  subCategory: "",
   brand: "",
   unit: "NOS",
   hsn: "",
@@ -403,6 +406,7 @@ function ItemsPageContent() {
       name: item.name || "", 
       code: item.code || "", 
       category: matchedCategory, 
+      subCategory: item.subCategory || "",
       brand: matchedBrand,
       unit: item.unit || "NOS", 
       hsn: item.hsnCode || item.hsn || "", 
@@ -1165,7 +1169,10 @@ function ItemsPageContent() {
                           </div>
                         </div>
                       </td>
-                      <td className="px-4 py-3 text-muted-foreground font-medium">{item.category}</td>
+                      <td className="px-4 py-3 text-muted-foreground font-medium">
+                        {item.category}
+                        {item.subCategory && <span className="block text-[11px] font-semibold text-[#30539C]">{item.subCategory}</span>}
+                      </td>
                       <td className="px-4 py-3">
                         <p className="text-sm font-mono font-medium">{item.hsnCode || item.hsn}</p>
                         <p className="text-xs text-muted-foreground">GST {item.gstRate}%</p>
@@ -1473,7 +1480,7 @@ function ItemsPageContent() {
                 </div>
                 <div className="space-y-1.5">
                   <Label className="text-xs font-semibold text-slate-700">Category *</Label>
-                  <Select value={formData.category} onValueChange={(v) => setFormData((f) => ({ ...f, category: v }))}>
+                  <Select value={formData.category} onValueChange={(v) => setFormData((f) => ({ ...f, category: v, subCategory: v === f.category ? f.subCategory : "" }))}>
                     <SelectTrigger className="bg-slate-50 border-slate-300 font-semibold text-slate-800">
                       <SelectValue placeholder="Select category">
                         {formData.category || "Select category"}
@@ -1487,6 +1494,7 @@ function ItemsPageContent() {
                     </SelectContent>
                   </Select>
                 </div>
+                <SubCategorySelect category={formData.category} value={formData.subCategory} onChange={(v) => setFormData((f) => ({ ...f, subCategory: v }))} />
                 <div className="space-y-1.5">
                   <Label className="text-xs font-semibold text-slate-700">Brand *</Label>
                   <BrandSelect
@@ -1951,7 +1959,7 @@ function ItemsPageContent() {
                 <div className="grid grid-cols-2 gap-4">
                   <div>
                     <p className="text-xs text-muted-foreground font-semibold uppercase">Category</p>
-                    <p className="font-medium text-foreground">{viewingItem?.category}</p>
+                    <p className="font-medium text-foreground">{viewingItem?.category}{viewingItem?.subCategory ? ` · ${viewingItem.subCategory}` : ""}</p>
                   </div>
                   <div>
                     <p className="text-xs text-muted-foreground font-semibold uppercase">HSN Code</p>

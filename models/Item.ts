@@ -17,6 +17,8 @@ export interface IItem extends Document {
   name: string;
   description?: string;
   category: string;
+  /** Optional sub-category under the category, e.g. Air Conditioners > Split AC (owner, 2026-11-21). */
+  subCategory?: string;
   brand: string;
   unit: string;
   hsnCode: string;
@@ -106,6 +108,7 @@ const ItemSchema = new Schema<IItem>(
     name: { type: String, required: true },
     description: { type: String, default: "" },
     category: { type: String, default: "" },
+    subCategory: { type: String },
     brand: { type: String, default: "" },
     // New products are counted in NOS unless another unit is chosen.
     unit: { type: String, default: "NOS" },

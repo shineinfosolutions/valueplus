@@ -290,6 +290,8 @@ const ITEM_COLUMNS: ColumnSpec[] = [
   f("isBatchTracked", "bool"),
   f("batchNumber", "text"),
   f("warrantyPlans", "json"),
+  // Sub-category under the category (owner, 2026-11-21; migration 0016).
+  f("subCategory", "text"),
 ];
 
 /** stockByWarehouse -> itemStock rows; a warehouse listed twice is one row with the quantities added. */

@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Plus } from "lucide-react";
 import { toast } from "sonner";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { SubCategorySelect } from "@/components/shared/SubCategorySelect";
 import { BrandSelect } from "@/components/shared/brand-select";
 
 interface QuickAddItemModalProps {
@@ -25,6 +26,7 @@ export function QuickAddItemModal({ isOpen, onClose, initialName = "", onCreated
   const [form, setForm] = useState({
     name: initialName,
     category: "",
+    subCategory: "",
     brand: "",
     unit: "NOS",
     hsn: "",
@@ -91,6 +93,7 @@ export function QuickAddItemModal({ isOpen, onClose, initialName = "", onCreated
       code: `ITM-${Date.now().toString().slice(-8)}`,
       name: form.name.trim(),
       category: form.category,
+      ...(form.subCategory ? { subCategory: form.subCategory } : {}),
       brand: form.brand,
       unit: form.unit || "NOS",
       hsnCode: form.hsn || "8528",
@@ -131,7 +134,7 @@ export function QuickAddItemModal({ isOpen, onClose, initialName = "", onCreated
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <Label className="text-xs font-semibold text-slate-700">Category *</Label>
-              <Select value={form.category} onValueChange={(v) => setForm({ ...form, category: v })}>
+              <Select value={form.category} onValueChange={(v) => setForm({ ...form, category: v, subCategory: v === form.category ? form.subCategory : "" })}>
                 <SelectTrigger><SelectValue placeholder="Select category..." /></SelectTrigger>
                 <SelectContent>
                   {categories.map((c: any) => (
@@ -148,6 +151,11 @@ export function QuickAddItemModal({ isOpen, onClose, initialName = "", onCreated
                 placeholder="Select brand..."
               />
             </div>
+            {form.category && (
+              <div className="col-span-2">
+                <SubCategorySelect category={form.category} value={form.subCategory} onChange={(v) => setForm({ ...form, subCategory: v })} />
+              </div>
+            )}
           </div>
 
           <div className="grid grid-cols-3 gap-3">
