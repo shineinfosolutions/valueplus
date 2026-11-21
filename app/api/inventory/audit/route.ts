@@ -13,8 +13,17 @@ import { auditKindOf, cleanLocations, locationTotal } from "@/lib/audit-location
 import { isScanAudit, isScanPlace, scanKey, scanLocations } from "@/lib/audit-scan";
 import SerialNumber from "@/models/SerialNumber";
 import Invoice from "@/models/Invoice";
+import PurchaseEntry from "@/models/PurchaseEntry";
 import { makePhotoCode, photoLinkSecret } from "@/lib/photo-link";
 import type { AuditReportSummary } from "@/lib/audit-report";
+
+/** "Already counted today by Ansh at 3:40 PM (Display): VIVO Y29" for a code scanned again. */
+function alreadyText(code: string, line: any): string {
+  const sc = (line?.scans || []).find((x: any) => x.code === code) || {};
+  const at = sc.at ? new Date(sc.at).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" }) : "";
+  const place = { display: "Display", drawer: "Drawer", godam: "Godam", taramandal: "Taramandal", gida: "GIDA" }[String(sc.place)] || "";
+  return `${code} is already counted today${sc.by ? ` by ${sc.by}` : ""}${at ? ` at ${at}` : ""}${place ? ` (${place})` : ""}: ${line?.productName || ""}.`;
+}
 
 /** The product's brand on each audit line (read from the catalog now, so the audit list can be opened brand by brand). */
 async function withBrands(audit: any) {
@@ -311,7 +320,7 @@ export async function POST(req: Request) {
           },
           { arrayFilters: [{ "it.productId": pid }] }
         );
-        return { productId: pid, productName: line.productName, scans: line.scans || [], locations: loc, physicalStock: phys, difference };
+        return { productId: pid, productName: line.productName, expectedStock: Number(line.expectedStock) || 0, scans: line.scans || [], locations: loc, physicalStock: phys, difference };
       };
 
       if (body.action === "unscan") {
@@ -331,10 +340,18 @@ export async function POST(req: Request) {
         return NextResponse.json({ success: false, error: audit.kind === "mobile" ? "Choose where you are scanning (Display or Drawer)." : "Choose where you are scanning (Display, Godam, Taramandal or GIDA)." }, { status: 400 });
       }
       const already = audit.items.find((i: any) => (i.scans || []).some((x: any) => x.code === code));
-      if (already) return NextResponse.json({ success: false, error: `${code} is already counted (${already.productName}).`, already: true }, { status: 409 });
+      if (already) return NextResponse.json({ success: false, error: alreadyText(code, already), already: true }, { status: 409 });
 
-      // Which product: a saved serial number, else the product the person picked.
+      // Which product: a saved serial number, else a serial written on a purchase bill, else the product picked.
       const serial: any = await SerialNumber.findOne({ serialNumber: { $regex: new RegExp(`^${code}$`, "i") } }).lean();
+      let fromPurchase = "";
+      if (!serial && !body.productId) {
+        const entry: any = await PurchaseEntry.findOne({ "items.serialNumbers": { $regex: new RegExp(`^${code}$`, "i") } })
+          .select("billNo items.itemId items.serialNumbers")
+          .lean();
+        const hit = (entry?.items || []).find((it: any) => (it.serialNumbers || []).some((sn: any) => scanKey(sn) === code));
+        if (hit?.itemId) fromPurchase = String(hit.itemId);
+      }
       if (serial && serial.status === "SOLD") {
         return NextResponse.json({ success: false, error: `${code} was sold${serial.invoiceNumber ? ` on bill ${serial.invoiceNumber}` : ""}. It is not counted.` }, { status: 409 });
       }
@@ -342,7 +359,7 @@ export async function POST(req: Request) {
         const sold: any = await Invoice.findOne({ "items.imei": { $regex: code }, status: { $ne: "cancelled" }, type: { $nin: ["proforma", "credit-note", "sales-order"] } }).select("invoiceNumber").lean();
         if (sold) return NextResponse.json({ success: false, error: `IMEI ${code} was sold on bill ${sold.invoiceNumber}. It is not counted.` }, { status: 409 });
       }
-      const pid = serial ? String(serial.itemId) : String(body.productId || "");
+      const pid = serial ? String(serial.itemId) : fromPurchase || String(body.productId || "");
       if (!pid) return NextResponse.json({ success: true, needsProduct: true, code });
       const line = lineOf(pid);
       if (!line) {
@@ -366,7 +383,11 @@ export async function POST(req: Request) {
         { $push: { "items.$[it].scans": { code, place, at: new Date(), by: actor.name } } },
         { arrayFilters: [{ "it.productId": pid }] }
       );
-      if (!pushed.modifiedCount) return NextResponse.json({ success: false, error: `${code} is already counted.`, already: true }, { status: 409 });
+      if (!pushed.modifiedCount) {
+        const fresh: any = await InventoryAudit.findById(body.auditId).select("items.productName items.scans").lean();
+        const who = (fresh?.items || []).find((i: any) => (i.scans || []).some((x: any) => x.code === code));
+        return NextResponse.json({ success: false, error: who ? alreadyText(code, who) : `${code} is already counted today.`, already: true }, { status: 409 });
+      }
       return NextResponse.json({ success: true, data: await saveLine(pid), savedNew: !serial });
     }
 
@@ -427,6 +448,18 @@ export async function POST(req: Request) {
       const audit: any = await InventoryAudit.findById(body.auditId);
       if (!audit) return NextResponse.json({ success: false, error: "Audit not found" }, { status: 404 });
       if (audit.status !== "In Progress") return NextResponse.json({ success: false, error: "This audit is already finalised." }, { status: 409 });
+      // A product with no stock in the system (sold out) needs no count: it is closed as "sold" (0, no difference).
+      // Mobile / Electronic audit (counted by scanning): a product with nothing scanned counts as 0.
+      const now = new Date();
+      for (const i of audit.items as any[]) {
+        if (i.counted) continue;
+        if ((Number(i.expectedStock) || 0) <= 0) {
+          Object.assign(i, { physicalStock: 0, difference: 0, counted: true, countedBy: "Sold (no stock)", countedAt: now });
+        } else if (isScanAudit(audit.kind)) {
+          Object.assign(i, { physicalStock: 0, difference: -(Number(i.expectedStock) || 0), counted: true, countedBy: "Not scanned", countedAt: now });
+        }
+      }
+      audit.markModified("items");
       const left = audit.items.filter((i: any) => !i.counted).length;
       if (left > 0) {
         return NextResponse.json({ success: false, error: `${left} product${left === 1 ? " is" : "s are"} not counted yet.` }, { status: 400 });

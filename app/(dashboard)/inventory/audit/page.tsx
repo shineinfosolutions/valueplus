@@ -14,6 +14,8 @@ import { ExportMenu } from "@/components/shared/ExportMenu";
 import { ProductLedgerModal } from "@/components/ProductLedgerModal";
 import { useLive } from "@/components/providers/RealtimeProvider";
 import { placesOfAudit } from "@/lib/audit-locations";
+import { isSoldLine } from "@/lib/audit-sold";
+import { appConfirm } from "@/components/shared/AppDialogs";
 import { auditReportMessage } from "@/lib/audit-report";
 import { scanPlacesFor, isScanAudit, scanLocations, type ScanPlace } from "@/lib/audit-scan";
 import { BarcodeScanner } from "@/components/shared/BarcodeScanner";
@@ -55,7 +57,7 @@ function printAudit(detail: any) {
     const loc = i.locations || {};
     const cells = PLACES.map(({ key }) => `<td class="n">${loc[key] ? esc(loc[key]) : ""}</td>`).join("");
     const counted = i.counted !== false;
-    body += `<tr><td>${esc(i.productName)}</td><td class="n">${esc(i.expectedStock)}</td>${cells}<td class="n">${counted ? esc(i.physicalStock) : ""}</td><td class="n">${counted && i.difference ? esc(i.difference > 0 ? "+" + i.difference : i.difference) : ""}</td><td>${esc(i.remarks || "")}</td></tr>`;
+    body += `<tr><td>${esc(i.productName)}</td><td class="n">${esc(i.expectedStock)}</td>${cells}<td class="n">${isSoldLine(i) ? "SOLD" : counted ? esc(i.physicalStock) : ""}</td><td class="n">${counted && i.difference ? esc(i.difference > 0 ? "+" + i.difference : i.difference) : ""}</td><td>${esc(i.remarks || "")}</td></tr>`;
   }
   const head = `<tr><th>Description</th><th>Qty</th>${PLACES.map((l) => `<th>${esc(l.label.toUpperCase())}</th>`).join("")}<th>TOTAL</th><th>DIFF</th><th>NOTE</th></tr>`;
   const w = window.open("", "_blank");
@@ -114,6 +116,10 @@ export default function InventoryAuditPage() {
   const [scanPlace, setScanPlace] = useState<ScanPlace>("display");
   const [scannerOpen, setScannerOpen] = useState(false);
   const [lastScan, setLastScan] = useState<{ ok: boolean; text: string } | null>(null);
+  // "Scan continuously": the camera opens again after every scan (counted or not) until switched off.
+  const [continuous, setContinuous] = useState(true);
+  // The last code that was not counted: read again while the camera still points at it, it is not repeated.
+  const lastRefused = useRef("");
   // An unknown code waiting for "which product is this?".
   const [pickFor, setPickFor] = useState<string | null>(null);
   const [pickSearch, setPickSearch] = useState("");
@@ -141,17 +147,22 @@ export default function InventoryAuditPage() {
         return;
       }
       if (!json.success) {
+        const again = lastRefused.current === code;
+        lastRefused.current = code;
         setLastScan({ ok: false, text: json.error || "Not counted." });
-        toast.error(json.error || "Not counted.");
+        if (!again) toast.error(json.error || "Not counted.");
+        if (continuous) setTimeout(() => setScannerOpen(true), again ? 2000 : 1200);
         return;
       }
+      lastRefused.current = "";
       applyLine(json.data);
       const placeLabel = places.find((l) => l.key === scanPlace)?.label || scanPlace;
-      const text = `✓ ${json.data.productName}: +1 at ${placeLabel} (now ${json.data.physicalStock})${json.savedNew ? " · code saved" : ""}`;
+      const sys = Number(json.data.expectedStock) || 0;
+      const text = `✓ ${json.data.productName}: ${json.data.physicalStock} of ${sys} counted (+1 at ${placeLabel})${json.data.physicalStock > sys ? " · more than the system" : json.data.physicalStock === sys ? " · all counted" : ""}${json.savedNew ? " · code saved" : ""}`;
       setLastScan({ ok: true, text });
       toast.success(text);
       queryClient.invalidateQueries({ queryKey: ["auditPending"] });
-      setTimeout(() => setScannerOpen(true), 600);
+      if (continuous) setTimeout(() => setScannerOpen(true), 600);
     } catch {
       toast.error("Could not save the scan. Check the connection.");
     }
@@ -271,6 +282,8 @@ export default function InventoryAuditPage() {
   };
 
   const finalize = async () => {
+    // Scanning audit: products not scanned are closed as 0 (missing); ask first.
+    if (scanMode && counted < total && !(await appConfirm(`${total - counted} product(s) are not scanned. They will be counted as 0 (missing). Finish the audit?`))) return;
     setBusy(true);
     try {
       const res = await fetch("/api/inventory/audit", {
@@ -295,37 +308,43 @@ export default function InventoryAuditPage() {
     }
   };
 
-  const counted = audit ? audit.items.filter((i: any) => i.counted).length : 0;
-  const total = audit ? audit.items.length : 0;
-  const mismatches = audit ? audit.items.filter((i: any) => i.counted && i.difference !== 0).length : 0;
+  // Products with no stock in the system (sold out) are not shown while counting (owner, 2026-11-21); they appear as
+  // "Sold" in the finished report. One found anyway (scanned / counted above 0) is shown.
+  const liveItems: any[] = useMemo(
+    () => (audit?.items || []).filter((i: any) => (Number(i.expectedStock) || 0) > 0 || (Number(i.physicalStock) || 0) > 0 || (i.scans || []).length > 0),
+    [audit]
+  );
+  const counted = liveItems.filter((i: any) => i.counted).length;
+  const total = liveItems.length;
+  const mismatches = liveItems.filter((i: any) => i.counted && i.difference !== 0).length;
 
   const rows = useMemo(() => {
     if (!audit) return [];
     const q = search.trim().toLowerCase();
-    return audit.items.filter((i: any) => {
+    return liveItems.filter((i: any) => {
       if (view === "pending" && i.counted) return false;
       if (view === "mismatch" && !(i.counted && i.difference !== 0)) return false;
       if (abrand !== "all" && (String(i.brand || "").trim().toLowerCase() || "unbranded") !== abrand) return false;
       if (acat !== "all" && String(i.category || "General").toLowerCase() !== acat) return false;
       return !q || `${i.productName} ${i.vpCode} ${i.category} ${i.brand || ""}`.toLowerCase().includes(q);
     }).sort(byBrandCat);
-  }, [audit, search, view, abrand, acat]);
+  }, [audit, liveItems, search, view, abrand, acat]);
   // System stock of each brand and of each brand's category (the bold rows of the paper report).
   const groupTotals = useMemo(() => {
     const brand = new Map<string, number>();
     const cat = new Map<string, number>();
-    for (const i of audit?.items || []) {
+    for (const i of liveItems) {
       brand.set(brandOf(i), (brand.get(brandOf(i)) || 0) + (Number(i.expectedStock) || 0));
       const k = `${brandOf(i)}|${catOf(i)}`;
       cat.set(k, (cat.get(k) || 0) + (Number(i.expectedStock) || 0));
     }
     return { brand, cat };
-  }, [audit]);
+  }, [liveItems]);
 
   // Brand and category chips with how many of their products are counted.
   const brandChips = useMemo(() => {
     const m = new Map<string, { key: string; name: string; total: number; counted: number }>();
-    for (const i of audit?.items || []) {
+    for (const i of liveItems) {
       const name = String(i.brand || "").trim();
       const key = name.toLowerCase() || "unbranded";
       const e = m.get(key) || { key, name: name || "Unbranded", total: 0, counted: 0 };
@@ -334,10 +353,10 @@ export default function InventoryAuditPage() {
       m.set(key, e);
     }
     return Array.from(m.values()).sort((a, b) => a.name.localeCompare(b.name));
-  }, [audit]);
+  }, [liveItems]);
   const catChips = useMemo(() => {
     const m = new Map<string, { key: string; name: string; total: number; counted: number }>();
-    for (const i of audit?.items || []) {
+    for (const i of liveItems) {
       if (abrand !== "all" && (String(i.brand || "").trim().toLowerCase() || "unbranded") !== abrand) continue;
       const name = String(i.category || "General");
       const e = m.get(name.toLowerCase()) || { key: name.toLowerCase(), name, total: 0, counted: 0 };
@@ -346,7 +365,7 @@ export default function InventoryAuditPage() {
       m.set(name.toLowerCase(), e);
     }
     return Array.from(m.values()).sort((a, b) => a.name.localeCompare(b.name));
-  }, [audit, abrand]);
+  }, [liveItems, abrand]);
 
   // ── Past audit details ──────────────────────────────────────────────────
   const [detail, setDetail] = useState<any | null>(null);
@@ -632,7 +651,11 @@ export default function InventoryAuditPage() {
                         {places.find((l) => l.key === pl)?.label || pl}
                       </button>
                     ))}
-                    <Button size="sm" disabled={audit.status !== "In Progress"} onClick={() => setScannerOpen(true)} className="ml-auto h-8 bg-sky-600 text-xs font-bold text-white hover:bg-sky-700">
+                    <label className="ml-auto flex items-center gap-1 text-[11px] font-semibold text-slate-700">
+                      <input type="checkbox" checked={continuous} onChange={(e) => setContinuous(e.target.checked)} />
+                      Scan continuously
+                    </label>
+                    <Button size="sm" disabled={audit.status !== "In Progress"} onClick={() => setScannerOpen(true)} className="h-8 bg-sky-600 text-xs font-bold text-white hover:bg-sky-700">
                       📦 Scan
                     </Button>
                   </div>
@@ -816,7 +839,7 @@ export default function InventoryAuditPage() {
           )}
           <DialogFooter className="mt-3">
             <Button variant="ghost" onClick={() => setOpen(false)}>Close (progress is saved)</Button>
-            <Button onClick={finalize} disabled={busy || !audit || counted < total || audit?.status !== "In Progress"} className="bg-[#3F63AD] text-white font-bold" title={counted < total ? "Count every product first" : ""}>
+            <Button onClick={finalize} disabled={busy || !audit || (!scanMode && counted < total) || audit?.status !== "In Progress"} className="bg-[#3F63AD] text-white font-bold" title={!scanMode && counted < total ? "Count every product first" : ""}>
               Finish audit
             </Button>
           </DialogFooter>
@@ -842,7 +865,7 @@ export default function InventoryAuditPage() {
                   "VP Code": i.vpCode,
                   Qty: i.expectedStock,
                   ...Object.fromEntries(detailPlaces(detail).map((l) => [l.label, i.locations?.[l.key] ?? ""])),
-                  Total: i.counted === false ? "" : i.physicalStock,
+                  Total: isSoldLine(i) ? "Sold" : i.counted === false ? "" : i.physicalStock,
                   Difference: i.counted === false ? "" : i.difference,
                   Note: i.remarks || "",
                   "Counted By": i.countedBy || "",
@@ -905,7 +928,7 @@ export default function InventoryAuditPage() {
                             {detailPlaces(detail).map(({ key }) => (
                               <td key={key} className="p-2 text-center font-mono">{i.locations?.[key] ? i.locations[key] : ""}</td>
                             ))}
-                            <td className="p-2 text-center font-mono font-bold">{i.counted === false ? "—" : i.physicalStock}</td>
+                            <td className="p-2 text-center font-mono font-bold">{isSoldLine(i) ? <span className="font-bold text-slate-500">Sold</span> : i.counted === false ? "—" : i.physicalStock}</td>
                             <td className="p-2 text-center font-mono font-bold">{i.difference || 0}</td>
                             <td className="p-2 text-slate-600">{i.remarks || ""}</td>
                             <td className="p-2 text-slate-500">{i.countedBy || ""}</td>

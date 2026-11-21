@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { placesOfAudit } from "@/lib/audit-locations";
+import { isSoldLine } from "@/lib/audit-sold";
 
 /**
  * A finished stock audit's full report from the WhatsApp link (no sign-in; the code expires after 30 days): every
@@ -73,7 +74,7 @@ export default function AuditReportPage() {
                       {places.map((p) => (
                         <td key={p.key} className="border p-1.5 text-center font-mono">{Number(i.locations?.[p.key]) || ""}</td>
                       ))}
-                      <td className="border p-1.5 text-center font-mono font-bold">{i.counted === false ? "—" : i.physicalStock}</td>
+                      <td className="border p-1.5 text-center font-mono font-bold">{isSoldLine(i) ? "Sold" : i.counted === false ? "—" : i.physicalStock}</td>
                       <td className={`border p-1.5 text-center font-mono font-bold ${diff ? "text-rose-700" : "text-emerald-700"}`}>{diff > 0 ? `+${diff}` : diff}</td>
                       <td className="border p-1.5">{i.remarks || ""}</td>
                     </tr>
