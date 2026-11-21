@@ -13,7 +13,10 @@ import { useBranch } from "@/context/BranchContext";
 import { ExportMenu } from "@/components/shared/ExportMenu";
 import { ProductLedgerModal } from "@/components/ProductLedgerModal";
 import { useLive } from "@/components/providers/RealtimeProvider";
-import { AUDIT_LOCATIONS } from "@/lib/audit-locations";
+import { placesOfAudit } from "@/lib/audit-locations";
+import { auditReportMessage } from "@/lib/audit-report";
+import { scanPlacesFor, isScanAudit, scanLocations, type ScanPlace } from "@/lib/audit-scan";
+import { BarcodeScanner } from "@/components/shared/BarcodeScanner";
 
 const PAGE_SIZE = 100;
 
@@ -31,7 +34,9 @@ function printAudit(detail: any) {
   const esc = (v: any) => String(v ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] as string));
   const items = [...(detail.items || [])].sort(byBrandCat);
   const sum = (list: any[], f: (i: any) => number) => list.reduce((t, i) => t + (Number(f(i)) || 0), 0);
-  const cols = AUDIT_LOCATIONS.length + 4;
+  // Mobile audit: Display / Drawer (owner, 2026-11-21); otherwise the five places.
+  const PLACES = placesOfAudit(detail);
+  const cols = PLACES.length + 4;
   let body = "";
   let lastBrand = "";
   let lastCat = "";
@@ -48,11 +53,11 @@ function printAudit(detail: any) {
       body += `<tr class="c"><td>${esc(lastCat)}</td><td class="n">${sum(list, (x) => x.expectedStock)}</td><td colspan="${cols - 2}"></td></tr>`;
     }
     const loc = i.locations || {};
-    const cells = AUDIT_LOCATIONS.map(({ key }) => `<td class="n">${loc[key] ? esc(loc[key]) : ""}</td>`).join("");
+    const cells = PLACES.map(({ key }) => `<td class="n">${loc[key] ? esc(loc[key]) : ""}</td>`).join("");
     const counted = i.counted !== false;
     body += `<tr><td>${esc(i.productName)}</td><td class="n">${esc(i.expectedStock)}</td>${cells}<td class="n">${counted ? esc(i.physicalStock) : ""}</td><td class="n">${counted && i.difference ? esc(i.difference > 0 ? "+" + i.difference : i.difference) : ""}</td><td>${esc(i.remarks || "")}</td></tr>`;
   }
-  const head = `<tr><th>Description</th><th>Qty</th>${AUDIT_LOCATIONS.map((l) => `<th>${esc(l.label.toUpperCase())}</th>`).join("")}<th>TOTAL</th><th>DIFF</th><th>NOTE</th></tr>`;
+  const head = `<tr><th>Description</th><th>Qty</th>${PLACES.map((l) => `<th>${esc(l.label.toUpperCase())}</th>`).join("")}<th>TOTAL</th><th>DIFF</th><th>NOTE</th></tr>`;
   const w = window.open("", "_blank");
   if (!w) return;
   w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Stock Status Report ${esc(detail.auditDate)}</title>
@@ -101,6 +106,69 @@ export default function InventoryAuditPage() {
   const [busy, setBusy] = useState(false);
   const draftRef = useRef(draft);
   draftRef.current = draft;
+  // Mobile / Electronic audit: counted only by scanning each piece at the place chosen here (owner, 2026-11-21).
+  const scanMode = isScanAudit(audit?.kind);
+  // This audit's places: Mobile = Display / Drawer, otherwise the five places.
+  const places = placesOfAudit(audit);
+  const detailPlaces = (d: any) => placesOfAudit(d);
+  const [scanPlace, setScanPlace] = useState<ScanPlace>("display");
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const [lastScan, setLastScan] = useState<{ ok: boolean; text: string } | null>(null);
+  // An unknown code waiting for "which product is this?".
+  const [pickFor, setPickFor] = useState<string | null>(null);
+  const [pickSearch, setPickSearch] = useState("");
+  const [codesOf, setCodesOf] = useState<string | null>(null);
+
+  const applyLine = (d: any) =>
+    setAudit((cur: any) =>
+      cur
+        ? { ...cur, items: cur.items.map((i: any) => (i.productId === d.productId ? { ...i, scans: d.scans, locations: d.locations, physicalStock: d.physicalStock, difference: d.difference, counted: true, countedBy: "You" } : i)) }
+        : cur
+    );
+
+  const sendScan = async (code: string, productId?: string) => {
+    try {
+      const json = await (
+        await fetch("/api/inventory/audit", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "scan", auditId: audit._id, code, place: scanPlace, ...(productId ? { productId } : {}) }),
+        })
+      ).json();
+      if (json.needsProduct) {
+        setPickFor(json.code || code);
+        setPickSearch("");
+        return;
+      }
+      if (!json.success) {
+        setLastScan({ ok: false, text: json.error || "Not counted." });
+        toast.error(json.error || "Not counted.");
+        return;
+      }
+      applyLine(json.data);
+      const placeLabel = places.find((l) => l.key === scanPlace)?.label || scanPlace;
+      const text = `✓ ${json.data.productName}: +1 at ${placeLabel} (now ${json.data.physicalStock})${json.savedNew ? " · code saved" : ""}`;
+      setLastScan({ ok: true, text });
+      toast.success(text);
+      queryClient.invalidateQueries({ queryKey: ["auditPending"] });
+      setTimeout(() => setScannerOpen(true), 600);
+    } catch {
+      toast.error("Could not save the scan. Check the connection.");
+    }
+  };
+
+  const removeScan = async (productId: string, code: string) => {
+    const json = await (
+      await fetch("/api/inventory/audit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "unscan", auditId: audit._id, productId, code }),
+      })
+    ).json();
+    if (!json.success) return toast.error(json.error || "Could not remove the scan.");
+    applyLine(json.data);
+    toast.success(`Scan ${code} removed.`);
+  };
 
   const loadAudit = async (id: string) => {
     const json = await (await fetch(`/api/inventory/audit?id=${id}`)).json();
@@ -120,6 +188,7 @@ export default function InventoryAuditPage() {
       const json = await res.json();
       if (!json.success) throw new Error(json.error || "Could not start the audit");
       setAudit(json.data);
+      setScanPlace("display");
       setDraft({});
       setSearch("");
       setAbrand("all");
@@ -159,8 +228,8 @@ export default function InventoryAuditPage() {
     const d = draftRef.current[pid];
     if (!item || !d) return;
     const saved = item.locations || {};
-    const locations: Record<string, number> = {};
-    for (const { key } of AUDIT_LOCATIONS) {
+    let locations: Record<string, number> = {};
+    for (const { key } of places) {
       const typed = d.loc?.[key];
       const v = typed !== undefined ? typed : saved[key] !== undefined ? String(saved[key]) : "";
       const n = v === "" ? 0 : Number(v);
@@ -170,11 +239,12 @@ export default function InventoryAuditPage() {
       }
       locations[key] = n;
     }
+    if (scanMode) locations = scanLocations(item.scans, locations.notBilled, audit.kind);
     const physical = Object.values(locations).reduce((t, n) => t + n, 0);
     const note = d.note !== undefined ? d.note : item.remarks || "";
     const same =
       item.counted && item.physicalStock === physical && (item.remarks || "") === note &&
-      AUDIT_LOCATIONS.every(({ key }) => (Number(saved[key]) || 0) === locations[key]);
+      places.every(({ key }) => (Number(saved[key]) || 0) === locations[key]);
     if (same) {
       setDraft((x) => { const n = { ...x }; delete n[pid]; return n; });
       return;
@@ -282,6 +352,23 @@ export default function InventoryAuditPage() {
   const [detail, setDetail] = useState<any | null>(null);
   // Click a product (while counting, or in a finished audit) to see its whole history.
   const [historyOf, setHistoryOf] = useState<{ id: string; vpCode?: string; name: string } | null>(null);
+  // The audit report for the shop's WhatsApp group (owner, 2026-11-21): the summary + the report link, sent from WhatsApp.
+  const [sendingReport, setSendingReport] = useState(false);
+  const sendReport = async (id: string) => {
+    setSendingReport(true);
+    try {
+      const json = await (await fetch(`/api/inventory/audit?report=${id}`)).json();
+      if (!json.success) throw new Error(json.error || "Could not make the report");
+      const text = auditReportMessage(json.data);
+      const nav: any = navigator;
+      if (nav.share) await nav.share({ text }).catch((e: any) => { if (e?.name !== "AbortError") throw e; });
+      else window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank", "noopener");
+    } catch (e: any) {
+      toast.error(e.message || "Could not open WhatsApp.");
+    } finally {
+      setSendingReport(false);
+    }
+  };
   const openDetail = async (id: string) => {
     const json = await (await fetch(`/api/inventory/audit?id=${id}`)).json();
     if (json.success) setDetail(json.data);
@@ -531,16 +618,41 @@ export default function InventoryAuditPage() {
                 )}
               </div>
 
+              {scanMode ? (
+                <div className="space-y-1.5 rounded-xl border border-sky-200 bg-sky-50/60 p-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[11px] font-black text-slate-800">Scanning at:</span>
+                    {scanPlacesFor(audit.kind).map((pl) => (
+                      <button
+                        key={pl}
+                        type="button"
+                        onClick={() => setScanPlace(pl)}
+                        className={`rounded-full border px-3 py-1 text-[11px] font-bold ${scanPlace === pl ? "border-[#3F63AD] bg-[#3F63AD] text-white" : "border-slate-300 bg-white text-slate-600"}`}
+                      >
+                        {places.find((l) => l.key === pl)?.label || pl}
+                      </button>
+                    ))}
+                    <Button size="sm" disabled={audit.status !== "In Progress"} onClick={() => setScannerOpen(true)} className="ml-auto h-8 bg-sky-600 text-xs font-bold text-white hover:bg-sky-700">
+                      📦 Scan
+                    </Button>
+                  </div>
+                  {lastScan && <p className={`text-[11px] font-bold ${lastScan.ok ? "text-emerald-700" : "text-rose-700"}`}>{lastScan.text}</p>}
+                  <p className="text-[11px] text-slate-500">
+                    {audit.kind === "mobile" ? "Scan every phone once (its IMEI) where it is: Display or Drawer. The count comes only from the scans." : "Scan every piece once: its serial number barcode. The count at each place comes only from the scans. Not Billed (sold, bill not made yet) is typed."}
+                  </p>
+                </div>
+              ) : (
               <p className="text-[11px] text-slate-500">
                 Type how many pieces are at each place (a blank box is 0); the total is compared with the system stock. Not Billed = sold but the bill is not made yet.
               </p>
+              )}
               <div className="border rounded-xl overflow-auto max-h-[48vh]">
                 <table className="w-full min-w-[860px] text-xs text-left">
                   <thead className="bg-slate-100 border-b text-slate-700 uppercase font-bold sticky top-0 z-10">
                     <tr>
                       <th className="p-2">Description</th>
                       <th className="p-2 text-center w-14">Qty</th>
-                      {AUDIT_LOCATIONS.map((l) => (
+                      {places.map((l) => (
                         <th key={l.key} className="p-2 text-center w-20">{l.label}</th>
                       ))}
                       <th className="p-2 text-center w-14">Total</th>
@@ -550,13 +662,13 @@ export default function InventoryAuditPage() {
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {rows.length === 0 && (
-                      <tr><td colSpan={AUDIT_LOCATIONS.length + 5} className="p-6 text-center text-slate-500">{view === "pending" ? "Everything is counted." : "Nothing to show."}</td></tr>
+                      <tr><td colSpan={places.length + 5} className="p-6 text-center text-slate-500">{view === "pending" ? "Everything is counted." : "Nothing to show."}</td></tr>
                     )}
                     {rows.slice(0, limit).map((i: any, idx: number, shownRows: any[]) => {
                       const d = draft[i.productId];
                       const saved = i.locations || {};
                       const valueAt = (key: string) => d?.loc?.[key] ?? (saved[key] ? String(saved[key]) : "");
-                      const typedTotal = AUDIT_LOCATIONS.reduce((t, { key }) => t + (Number(valueAt(key)) || 0), 0);
+                      const typedTotal = places.reduce((t, { key }) => t + (Number(valueAt(key)) || 0), 0);
                       const total = d ? typedTotal : i.counted ? i.physicalStock : null;
                       const diff = d ? typedTotal - i.expectedStock : i.counted ? i.difference : null;
                       const prev = shownRows[idx - 1];
@@ -572,14 +684,14 @@ export default function InventoryAuditPage() {
                             <tr className="bg-slate-200/70 font-black text-slate-900">
                               <td className="p-2 uppercase">{brandOf(i)}</td>
                               <td className="p-2 text-center font-mono">{groupTotals.brand.get(brandOf(i)) || 0}</td>
-                              <td colSpan={AUDIT_LOCATIONS.length + 3} />
+                              <td colSpan={places.length + 3} />
                             </tr>
                           )}
                           {newCat && (
                             <tr className="bg-slate-50 font-bold text-slate-700">
                               <td className="p-2 pl-4">{catOf(i)}</td>
                               <td className="p-2 text-center font-mono">{groupTotals.cat.get(`${brandOf(i)}|${catOf(i)}`) || 0}</td>
-                              <td colSpan={AUDIT_LOCATIONS.length + 3} />
+                              <td colSpan={places.length + 3} />
                             </tr>
                           )}
                           <tr className={diff ? "bg-red-50/40" : i.counted ? "bg-emerald-50/30" : ""} onBlur={leave}>
@@ -592,9 +704,29 @@ export default function InventoryAuditPage() {
                               </p>
                               <span className="font-mono text-[10px] text-blue-600">VP: {i.vpCode}</span>
                               {i.counted && i.countedBy && <span className="text-[10px] text-slate-400"> · {i.countedBy}</span>}
+                              {scanMode && (i.scans || []).length > 0 && (
+                                <button type="button" onClick={() => setCodesOf(codesOf === i.productId ? null : i.productId)} className="ml-1 text-[10px] font-bold text-sky-700 underline">
+                                  {(i.scans || []).length} scanned
+                                </button>
+                              )}
+                              {scanMode && codesOf === i.productId && (
+                                <div className="mt-1 flex flex-wrap gap-1">
+                                  {(i.scans || []).map((sc: any) => (
+                                    <span key={sc.code} className="inline-flex items-center gap-1 rounded border border-sky-200 bg-white px-1.5 py-0.5 font-mono text-[10px]">
+                                      {sc.code} · {places.find((l) => l.key === sc.place)?.label || sc.place}
+                                      {audit.status === "In Progress" && (
+                                        <button type="button" title="Remove this scan" onClick={() => removeScan(i.productId, sc.code)} className="font-bold text-rose-600">×</button>
+                                      )}
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
                             </td>
                             <td className="p-2 text-center font-mono font-bold text-slate-700">{i.expectedStock}</td>
-                            {AUDIT_LOCATIONS.map(({ key }) => (
+                            {places.map(({ key }) =>
+                              scanMode && key !== "notBilled" ? (
+                                <td key={key} className="p-1 text-center font-mono font-bold text-slate-800">{Number(saved[key]) || <span className="text-slate-300">0</span>}</td>
+                              ) : (
                               <td key={key} className="p-1 text-center">
                                 <Input
                                   type="number"
@@ -607,7 +739,8 @@ export default function InventoryAuditPage() {
                                   className="h-7 w-16 mx-auto text-center font-bold bg-white border-slate-300 px-1"
                                 />
                               </td>
-                            ))}
+                              )
+                            )}
                             <td className="p-2 text-center font-mono font-black text-slate-900">{total === null ? <span className="text-slate-300">—</span> : total}</td>
                             <td className="p-2 text-center font-mono font-bold">
                               {diff === null ? <span className="text-slate-300">—</span> : diff === 0 ? <span className="text-emerald-700">0</span> : <span className="text-red-600">{diff > 0 ? `+${diff}` : diff}</span>}
@@ -636,6 +769,51 @@ export default function InventoryAuditPage() {
               </div>
             </div>
           )}
+          {scanMode && audit && (
+            <>
+              <BarcodeScanner
+                open={scannerOpen}
+                onClose={() => setScannerOpen(false)}
+                onScan={(code) => { setScannerOpen(false); void sendScan(code); }}
+                title="Scan a piece's serial number / IMEI"
+                // The box's company barcode (EAN / UPC, only digits, 8 or 12-14 long) is the same on every piece of a model,
+                // so it cannot count pieces: it is skipped and the scanner keeps looking for the serial number / IMEI.
+                accept={(code) => (/^(\d{8}|\d{12,14})$/.test(code.trim()) ? `${code} is the company barcode of the box. Scan the serial number (S/N) or IMEI sticker.` : true)}
+              />
+              <Dialog open={!!pickFor} onOpenChange={(o) => !o && setPickFor(null)}>
+                <DialogContent className="max-w-md">
+                  <DialogHeader>
+                    <DialogTitle className="text-sm font-bold">Which product is {pickFor}?</DialogTitle>
+                  </DialogHeader>
+                  <p className="text-[11px] text-slate-500">This code is not saved yet. Pick the product: it is counted and the code is saved for next time.</p>
+                  <Input autoFocus value={pickSearch} onChange={(e) => setPickSearch(e.target.value)} placeholder="Search product, VP code or brand..." className="h-8 text-xs" />
+                  <div className="max-h-72 overflow-y-auto divide-y rounded-lg border">
+                    {audit.items
+                      .filter((i: any) => {
+                        const q = pickSearch.trim().toLowerCase();
+                        return !q || `${i.productName} ${i.vpCode} ${i.brand || ""} ${i.category || ""}`.toLowerCase().includes(q);
+                      })
+                      .slice(0, 40)
+                      .map((i: any) => (
+                        <button
+                          key={i.productId}
+                          type="button"
+                          onClick={() => {
+                            const code = pickFor;
+                            setPickFor(null);
+                            if (code) void sendScan(code, i.productId);
+                          }}
+                          className="block w-full px-3 py-2 text-left text-xs hover:bg-sky-50"
+                        >
+                          <span className="font-bold text-slate-800">{i.productName}</span>
+                          <span className="block text-[10px] text-slate-500">{i.brand || ""} · VP {i.vpCode} · system {i.expectedStock}</span>
+                        </button>
+                      ))}
+                  </div>
+                </DialogContent>
+              </Dialog>
+            </>
+          )}
           <DialogFooter className="mt-3">
             <Button variant="ghost" onClick={() => setOpen(false)}>Close (progress is saved)</Button>
             <Button onClick={finalize} disabled={busy || !audit || counted < total || audit?.status !== "In Progress"} className="bg-[#3F63AD] text-white font-bold" title={counted < total ? "Count every product first" : ""}>
@@ -663,7 +841,7 @@ export default function InventoryAuditPage() {
                   Description: i.productName,
                   "VP Code": i.vpCode,
                   Qty: i.expectedStock,
-                  ...Object.fromEntries(AUDIT_LOCATIONS.map((l) => [l.label, i.locations?.[l.key] ?? ""])),
+                  ...Object.fromEntries(detailPlaces(detail).map((l) => [l.label, i.locations?.[l.key] ?? ""])),
                   Total: i.counted === false ? "" : i.physicalStock,
                   Difference: i.counted === false ? "" : i.difference,
                   Note: i.remarks || "",
@@ -674,13 +852,18 @@ export default function InventoryAuditPage() {
               <Button size="sm" variant="outline" onClick={() => printAudit(detail)} className="h-8 text-xs font-bold">
                 <Printer className="w-3.5 h-3.5 mr-1.5" /> Print (Stock Status Report)
               </Button>
+              {detail.status !== "In Progress" && (
+                <Button size="sm" disabled={sendingReport} onClick={() => sendReport(detail._id)} className="h-8 ml-2 bg-emerald-600 text-xs font-bold text-white hover:bg-emerald-700">
+                  {sendingReport ? "Preparing..." : "💬 Send report to WhatsApp"}
+                </Button>
+              )}
               <div className="border rounded-lg overflow-auto">
                 <table className="w-full min-w-[820px]">
                   <thead className="bg-slate-50 text-[10px] uppercase text-slate-600">
                     <tr>
                       <th className="p-2 text-left">Description</th>
                       <th className="p-2">Qty</th>
-                      {AUDIT_LOCATIONS.map((l) => (
+                      {detailPlaces(detail).map((l) => (
                         <th key={l.key} className="p-2">{l.label}</th>
                       ))}
                       <th className="p-2">Total</th>
@@ -701,14 +884,14 @@ export default function InventoryAuditPage() {
                             <tr className="bg-slate-200/70 font-black text-slate-900">
                               <td className="p-2 uppercase">{brandOf(i)}</td>
                               <td className="p-2 text-center font-mono">{sumOf((x) => brandOf(x) === brandOf(i))}</td>
-                              <td colSpan={AUDIT_LOCATIONS.length + 4} />
+                              <td colSpan={detailPlaces(detail).length + 4} />
                             </tr>
                           )}
                           {newCat && (
                             <tr className="bg-slate-50 font-bold text-slate-700">
                               <td className="p-2 pl-4">{catOf(i)}</td>
                               <td className="p-2 text-center font-mono">{sumOf((x) => brandOf(x) === brandOf(i) && catOf(x) === catOf(i))}</td>
-                              <td colSpan={AUDIT_LOCATIONS.length + 4} />
+                              <td colSpan={detailPlaces(detail).length + 4} />
                             </tr>
                           )}
                           <tr className={i.difference ? "bg-red-50/40" : ""}>
@@ -719,7 +902,7 @@ export default function InventoryAuditPage() {
                               <span className="font-mono text-[10px] text-blue-600">{i.vpCode}</span>
                             </td>
                             <td className="p-2 text-center font-mono">{i.expectedStock}</td>
-                            {AUDIT_LOCATIONS.map(({ key }) => (
+                            {detailPlaces(detail).map(({ key }) => (
                               <td key={key} className="p-2 text-center font-mono">{i.locations?.[key] ? i.locations[key] : ""}</td>
                             ))}
                             <td className="p-2 text-center font-mono font-bold">{i.counted === false ? "—" : i.physicalStock}</td>

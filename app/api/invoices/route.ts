@@ -1,5 +1,6 @@
 import { istToday, istDateOf, istYear } from "@/lib/ist";
 import { missingApprovals } from "@/lib/discount-approval";
+import { imeisIn } from "@/lib/imei";
 import { NextResponse } from "next/server";
 import mongoose from "mongoose";
 import { getServerSession } from "next-auth";
@@ -528,6 +529,22 @@ export async function POST(req: Request) {
       const stamped = await stampLineIncentives(body.items, [], body.date);
       body.items = stamped.items;
       body.salesExecutiveIncentive = stamped.total;
+    }
+    // A mobile's IMEI may be on only one live bill (owner, 2026-11-21). Read from MongoDB (it decides this write).
+    if (Array.isArray(body.items) && body.type !== "proforma" && body.type !== "credit-note") {
+      const imeis = [...new Set(body.items.flatMap((it: any) => imeisIn(it?.imei)))] as string[];
+      for (const one of imeis) {
+        const other: any = await Invoice.findOne({
+          "items.imei": { $regex: one },
+          status: { $ne: "cancelled" },
+          type: { $nin: ["proforma", "credit-note", "sales-order"] },
+        })
+          .select("invoiceNumber")
+          .lean();
+        if (other) {
+          return NextResponse.json({ success: false, error: `IMEI ${one} is already sold on bill ${other.invoiceNumber}. Check the phone's IMEI.` }, { status: 409 });
+        }
+      }
     }
     // Who pays the delivery. Older clients send only an amount: a charge on the bill means the customer paid it.
     body.freightPaidBy =

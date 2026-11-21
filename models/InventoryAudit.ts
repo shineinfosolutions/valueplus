@@ -16,6 +16,8 @@ export interface IInventoryAuditItem {
   countedAt?: Date;
   /** Location-wise count (lib/audit-locations.ts): physicalStock is their sum. */
   locations?: Record<string, number>;
+  /** Mobile / Electronic audit (owner, 2026-11-21): one scan per piece, { code, place, at, by } (lib/audit-scan.ts). */
+  scans?: { code: string; place: string; at?: Date; by?: string }[];
 }
 
 export interface IInventoryAudit extends Document {
@@ -56,6 +58,7 @@ const AuditItemSchema = new Schema({
   countedBy: { type: String, default: "" },
   countedAt: { type: Date },
   locations: { type: Schema.Types.Mixed, default: undefined },
+  scans: { type: [Schema.Types.Mixed], default: undefined },
 });
 
 const InventoryAuditSchema = new Schema<IInventoryAudit>(

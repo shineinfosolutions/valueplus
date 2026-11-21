@@ -32,6 +32,9 @@ import { hsnCategoryName } from "@/lib/purchase-import/hsn-category";
 import { lineIncentive, liveRulesOf, rulesOf, ruleText } from "@/lib/incentive-rules";
 import { lineSalesmanFor, normPerson } from "@/lib/lead-share";
 import { ExtraDoRows, type ExtraDo } from "@/components/sales/ExtraDoRows";
+import { isMobileProduct } from "@/lib/mobile-product";
+import { imeiProblem, imeiText, imeisIn } from "@/lib/imei";
+import { BarcodeScanner } from "@/components/shared/BarcodeScanner";
 
 function formatCurrency(val: number) {
   return new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 }).format(val || 0);
@@ -444,6 +447,12 @@ export function InvoiceCreationModal({
   // Filled-in product rows collapse to a compact single line (like Vyapaar) so many
   // products can be added quickly without the list growing too tall.
   const [collapsedIds, setCollapsedIds] = useState<Set<string>>(new Set());
+  // A mobile's IMEI (owner, 2026-11-21): compulsory on a tax invoice, one per phone; the line whose IMEI is being scanned.
+  const [imeiScanIdx, setImeiScanIdx] = useState<number | null>(null);
+  const lineIsMobile = (item: any) => {
+    const cat: any = (catalogItems as any[]).find((c: any) => c._id === item.itemId || (item.itemCode && c.code === item.itemCode) || (item.vpCode && c.vpCode === item.vpCode));
+    return isMobileProduct({ hsnCode: cat?.hsnCode || item.hsn, category: cat?.category || item.category, brand: cat?.brand || item.brand, name: item.name || cat?.name });
+  };
 
   // Scroll/focus the row just added via "Add Product Item" so the cashier can keep
   // adding products without manually scrolling down each time.
@@ -718,6 +727,7 @@ export function InvoiceCreationModal({
             itemCode: it.itemCode || matchedCatalog?.itemCode || "8471",
             vpCode: matchedCatalog?.vpCode || it.vpCode || "",
             serialNumber: it.serialNumber || "",
+            imei: it.imei || "",
             batchNumber: it.batchNumber || "",
             qty,
             rate,
@@ -878,6 +888,7 @@ export function InvoiceCreationModal({
         vpCode: it.vpCode || "",
         brand: it.brand || "",
         serialNumber: it.serialNumber || "",
+        imei: it.imei || "",
         batchNumber: it.batchNumber || "",
         qty: Number(it.quantity) || 1,
         rate: Number(it.rate) || 0,
@@ -1811,6 +1822,20 @@ export function InvoiceCreationModal({
       return;
     }
 
+    // Every mobile on a tax invoice needs its IMEI, one per phone, none twice on the bill.
+    if (mode === "invoice") {
+      const seen: string[] = [];
+      for (const it of billingForm.lineItems) {
+        if (!lineIsMobile(it)) continue;
+        const problem = imeiProblem(it, seen);
+        if (problem) {
+          toast.error(problem);
+          return;
+        }
+        seen.push(...imeisIn(it.imei));
+      }
+    }
+
     if (mode === "invoice") {
       for (const it of billingForm.lineItems) {
         if (it.availableStock === undefined) continue;
@@ -1888,7 +1913,7 @@ export function InvoiceCreationModal({
         itemCode: item.itemCode || "GEN",
         vpCode: item.vpCode || item.itemCode || "",
         hsn: matchedCatalog?.hsnCode || "",
-        description: item.serialNumber ? `Serial/IMEI: ${item.serialNumber}` : (item.batchNumber ? `Batch: ${item.batchNumber}` : ""),
+        description: [item.serialNumber ? `Serial: ${item.serialNumber}` : "", imeiText(item.imei) ? `IMEI: ${imeiText(item.imei)}` : "", !item.serialNumber && item.batchNumber ? `Batch: ${item.batchNumber}` : ""].filter(Boolean).join(" · "),
         quantity: item.qty,
         unit: "PCS",
         rate: item.rate,
@@ -1911,6 +1936,7 @@ export function InvoiceCreationModal({
         igst: isIntraState ? 0 : lineGst,
         amount: lineTaxable + lineGst + (Number(item.extendedWarrantyAmount) || 0),
         serialNumber: item.serialNumber || "",
+        ...(imeiText(item.imei) ? { imei: imeiText(item.imei) } : {}),
         batchNumber: item.batchNumber || "",
         extendedWarrantyProvider: item.extendedWarrantyProvider || "",
         extendedWarrantyPlan: item.extendedWarrantyPlan && item.extendedWarrantyPlan !== "none" ? item.extendedWarrantyPlan : (item.extendedWarrantyAmount > 0 ? `${item.extendedWarrantyDuration || 1} Year Plan` : ""),
@@ -3135,6 +3161,28 @@ export function InvoiceCreationModal({
                             />
                           )}
                         </div>
+
+                        {/* IMEI (mobiles only): compulsory on a tax invoice, one per phone */}
+                        {lineIsMobile(item) && (
+                          <div className="col-span-3 md:col-span-3">
+                            <div className="flex items-center justify-between mb-1">
+                              <Label className="text-[11px] font-semibold text-slate-700">IMEI Number {mode === "invoice" ? <span className="text-rose-600">*</span> : null}</Label>
+                              <span className="text-[9.5px] font-mono font-bold text-slate-500">{imeisIn(item.imei).length}/{Math.max(1, Number(item.qty) || 1)}</span>
+                            </div>
+                            <div className="flex gap-1">
+                              <Input
+                                placeholder="15 digits (one per phone)"
+                                value={item.imei || ""}
+                                inputMode="numeric"
+                                onChange={(e) => handleLineItemChange(idx, "imei", e.target.value)}
+                                className={`h-8 text-xs bg-white font-mono ${mode === "invoice" && imeisIn(item.imei).length < Math.max(1, Number(item.qty) || 1) ? "border-rose-300" : "border-slate-300"}`}
+                              />
+                              <Button type="button" size="sm" variant="outline" className="h-8 px-2 text-[11px]" onClick={() => setImeiScanIdx(idx)} title="Scan the IMEI barcode on the box">
+                                📦 Scan
+                              </Button>
+                            </div>
+                          </div>
+                        )}
 
                         {/* QTY */}
                         <div>
@@ -4527,6 +4575,22 @@ export function InvoiceCreationModal({
         </DialogContent>
       </Dialog>
 
+      {/* Scanning a mobile's IMEI from its box: the 15-digit numbers read are added to that line. */}
+      <BarcodeScanner
+        open={imeiScanIdx !== null}
+        onClose={() => setImeiScanIdx(null)}
+        title="Scan the IMEI barcode on the box"
+        accept={(code) => (imeisIn(code).length > 0 ? true : `${code} is not an IMEI (15 digits). Point the camera at the IMEI barcode.`)}
+        onScan={(code) => {
+          const idx = imeiScanIdx;
+          setImeiScanIdx(null);
+          if (idx === null) return;
+          const line = billingForm.lineItems[idx];
+          const next = [...new Set([...imeisIn(line?.imei), ...imeisIn(code)])].join(", ");
+          handleLineItemChange(idx, "imei", next);
+          toast.success(`IMEI added: ${imeisIn(code).join(", ")}`);
+        }}
+      />
       {isEditingInvoice && (
         <AuthorizePinDialog
           open={Boolean(pendingEdit)}

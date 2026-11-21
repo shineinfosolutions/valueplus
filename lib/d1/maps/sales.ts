@@ -288,6 +288,8 @@ export const INVOICE_ITEM_FIELDS: FieldDef[] = [
   ["extendedWarrantyDuration", "real"],
   ["extendedWarrantyPolicyNo", "text"],
   ["stockWarehouseId", "text"],
+  // A mobile's IMEI number(s) (owner, 2026-11-21; migration 0017).
+  ["imei", "text"],
 ];
 
 export const INVOICE_PAYMENT_FIELDS: FieldDef[] = [

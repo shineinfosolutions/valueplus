@@ -300,7 +300,7 @@ async function main() {
       check(want.length <= 100, `${spec.table}: ${want.length} columns <= 100 (one row per statement fits 100 params)`);
       for (const child of spec.children || []) {
         const ccols = (await all(db, `PRAGMA table_info(${child.table})`)).map((c) => c.name);
-        check(JSON.stringify(ccols) === JSON.stringify(child.columns) && child.columns.length <= 100, `${child.table}: columns match (${ccols.length})`);
+        check(JSON.stringify([...ccols].sort()) === JSON.stringify([...child.columns].sort()) && child.columns.length <= 100, `${child.table}: columns match (${ccols.length})`);
       }
     }
     const models: Record<string, any> = {

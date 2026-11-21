@@ -38,6 +38,8 @@ export interface ILineItem {
   igst: number;
   amount: number;
   serialNumber?: string;
+  /** A mobile's IMEI number(s), one per phone (owner, 2026-11-21), printed with the serial number. */
+  imei?: string;
   batchNumber?: string;
   extendedWarrantyProvider?: string;
   extendedWarrantyPlan?: string;
@@ -294,6 +296,7 @@ const LineItemSchema = new Schema({
   igst: { type: Number, default: 0 },
   amount: { type: Number, required: true },
   serialNumber: { type: String, default: "" },
+  imei: { type: String },
   batchNumber: { type: String, default: "" },
   extendedWarrantyProvider: { type: String, default: "" },
   extendedWarrantyPlan: { type: String, default: "" },

@@ -10,6 +10,11 @@ import { isMobileProduct } from "@/lib/mobile-product";
 import { needsBrand } from "@/lib/brand-names";
 import { readStock } from "@/lib/repo/stock/shadow-read";
 import { auditKindOf, cleanLocations, locationTotal } from "@/lib/audit-locations";
+import { isScanAudit, isScanPlace, scanKey, scanLocations } from "@/lib/audit-scan";
+import SerialNumber from "@/models/SerialNumber";
+import Invoice from "@/models/Invoice";
+import { makePhotoCode, photoLinkSecret } from "@/lib/photo-link";
+import type { AuditReportSummary } from "@/lib/audit-report";
 
 /** The product's brand on each audit line (read from the catalog now, so the audit list can be opened brand by brand). */
 async function withBrands(audit: any) {
@@ -98,6 +103,57 @@ export async function GET(req: Request) {
 
     if (!allowed && !VIEW_ROLES.includes(actor.role)) {
       return NextResponse.json({ success: false, error: "You do not have access to the Live Audit." }, { status: 403 });
+    }
+
+    // The WhatsApp report of a finished audit (owner, 2026-11-21): the figures and the link to the full report.
+    const reportId = searchParams.get("report");
+    if (reportId) {
+      if (!mongoose.isValidObjectId(reportId)) return NextResponse.json({ success: false, error: "Bad audit id" }, { status: 400 });
+      const a: any = await InventoryAudit.findById(reportId).lean();
+      if (!a) return NextResponse.json({ success: false, error: "Audit not found" }, { status: 404 });
+      const kind = a.kind || "all";
+      const prev: any = await InventoryAudit.findOne({ kind, auditDate: { $lt: a.auditDate }, status: { $ne: "In Progress" } })
+        .sort({ auditDate: -1 })
+        .select("auditDate totalPhysical")
+        .lean();
+      // Pieces of this kind billed after the previous audit's day up to this audit's day (only this day when none).
+      const from = prev?.auditDate || (() => {
+        const [y, m, d] = String(a.auditDate).split("-").map(Number);
+        return new Date(Date.UTC(y, m - 1, d - 1)).toISOString().slice(0, 10);
+      })();
+      const bills: any[] = await Invoice.find({
+        date: { $gt: from, $lte: a.auditDate },
+        status: { $ne: "cancelled" },
+        type: { $nin: ["proforma", "credit-note", "sales-order"] },
+      })
+        .select("items.itemId items.itemName items.quantity items.hsn")
+        .lean();
+      const ids = [...new Set(bills.flatMap((b) => (b.items || []).map((it: any) => String(it.itemId || ""))).filter((x) => mongoose.isValidObjectId(x)))];
+      const cat = new Map((await Item.find({ _id: { $in: ids } }).select("name category brand hsnCode").lean()).map((p: any) => [String(p._id), p]));
+      let sold = 0;
+      for (const b of bills) {
+        for (const it of b.items || []) {
+          const p: any = cat.get(String(it.itemId || "")) || { name: it.itemName, hsnCode: it.hsn };
+          const mobile = isMobileProduct(p);
+          if (kind === "all" || (kind === "mobile" ? mobile : !mobile)) sold += Number(it.quantity) || 0;
+        }
+      }
+      const items: any[] = a.items || [];
+      const summary: AuditReportSummary = {
+        date: a.auditDate,
+        by: a.completedBy || a.auditor || "",
+        kind,
+        piecesToday: items.reduce((t, i) => t + (Number(i.physicalStock) || 0), 0),
+        systemToday: items.reduce((t, i) => t + (Number(i.expectedStock) || 0), 0),
+        piecesYesterday: prev ? Number(prev.totalPhysical) || 0 : null,
+        yesterdayDate: prev?.auditDate || null,
+        soldSince: sold,
+        mismatches: items
+          .filter((i) => (Number(i.difference) || 0) !== 0)
+          .map((i) => ({ name: String(i.productName || ""), system: Number(i.expectedStock) || 0, found: Number(i.physicalStock) || 0 })),
+        url: `${new URL(req.url).origin}/a/${await makePhotoCode(`A:${String(a._id)}`, photoLinkSecret())}`,
+      };
+      return NextResponse.json({ success: true, data: summary });
     }
 
     const id = searchParams.get("id");
@@ -221,12 +277,105 @@ export async function POST(req: Request) {
       return NextResponse.json({ success: true, data: await withBrands(audit.toObject()) });
     }
 
+    // Mobile / Electronic audit: one scan per piece (owner, 2026-11-21). The code is matched to its product by the saved
+    // serial numbers (an unknown code: the screen asks which product and the code is saved as its serial number); a
+    // code already scanned in this audit, or already sold, is not counted. The place-wise count is the scans per place.
+    if (body.action === "scan" || body.action === "unscan") {
+      if (!mongoose.isValidObjectId(body.auditId)) return NextResponse.json({ success: false, error: "Bad audit id" }, { status: 400 });
+      const audit: any = await InventoryAudit.findById(body.auditId);
+      if (!audit) return NextResponse.json({ success: false, error: "Audit not found" }, { status: 404 });
+      if (audit.status !== "In Progress") return NextResponse.json({ success: false, error: "This audit is already finalised." }, { status: 409 });
+      const code = scanKey(body.code);
+      if (code.length < 4) return NextResponse.json({ success: false, error: "That barcode could not be read. Scan again." }, { status: 400 });
+      const lineOf = (pid: string) => audit.items.find((i: any) => String(i.productId) === pid);
+
+      // The line's count again from its scans as now saved (two people may scan at once; each scan is one atomic push).
+      const saveLine = async (pid: string) => {
+        const fresh: any = await InventoryAudit.findById(body.auditId).select("items").lean();
+        const line = (fresh?.items || []).find((i: any) => String(i.productId) === pid);
+        if (!line) return null;
+        const loc = scanLocations(line.scans, Number(line.locations?.notBilled) || 0, audit.kind);
+        const phys = locationTotal(loc);
+        const difference = phys - (Number(line.expectedStock) || 0);
+        await InventoryAudit.updateOne(
+          { _id: body.auditId, status: "In Progress" },
+          {
+            $set: {
+              "items.$[it].locations": loc,
+              "items.$[it].physicalStock": phys,
+              "items.$[it].difference": difference,
+              "items.$[it].counted": true,
+              "items.$[it].countedBy": actor.name,
+              "items.$[it].countedAt": new Date(),
+            },
+          },
+          { arrayFilters: [{ "it.productId": pid }] }
+        );
+        return { productId: pid, productName: line.productName, scans: line.scans || [], locations: loc, physicalStock: phys, difference };
+      };
+
+      if (body.action === "unscan") {
+        const pidU = String(body.productId || "");
+        if (!lineOf(pidU)) return NextResponse.json({ success: false, error: "Product not in this audit." }, { status: 404 });
+        const res = await InventoryAudit.updateOne(
+          { _id: body.auditId, status: "In Progress" },
+          { $pull: { "items.$[it].scans": { code } } },
+          { arrayFilters: [{ "it.productId": pidU }] }
+        );
+        if (!res.modifiedCount) return NextResponse.json({ success: false, error: "That scan is not on this product." }, { status: 404 });
+        return NextResponse.json({ success: true, data: await saveLine(pidU) });
+      }
+
+      const place = String(body.place || "");
+      if (!isScanPlace(place, audit.kind)) {
+        return NextResponse.json({ success: false, error: audit.kind === "mobile" ? "Choose where you are scanning (Display or Drawer)." : "Choose where you are scanning (Display, Godam, Taramandal or GIDA)." }, { status: 400 });
+      }
+      const already = audit.items.find((i: any) => (i.scans || []).some((x: any) => x.code === code));
+      if (already) return NextResponse.json({ success: false, error: `${code} is already counted (${already.productName}).`, already: true }, { status: 409 });
+
+      // Which product: a saved serial number, else the product the person picked.
+      const serial: any = await SerialNumber.findOne({ serialNumber: { $regex: new RegExp(`^${code}$`, "i") } }).lean();
+      if (serial && serial.status === "SOLD") {
+        return NextResponse.json({ success: false, error: `${code} was sold${serial.invoiceNumber ? ` on bill ${serial.invoiceNumber}` : ""}. It is not counted.` }, { status: 409 });
+      }
+      if (!serial && /^\d{15}$/.test(code)) {
+        const sold: any = await Invoice.findOne({ "items.imei": { $regex: code }, status: { $ne: "cancelled" }, type: { $nin: ["proforma", "credit-note", "sales-order"] } }).select("invoiceNumber").lean();
+        if (sold) return NextResponse.json({ success: false, error: `IMEI ${code} was sold on bill ${sold.invoiceNumber}. It is not counted.` }, { status: 409 });
+      }
+      const pid = serial ? String(serial.itemId) : String(body.productId || "");
+      if (!pid) return NextResponse.json({ success: true, needsProduct: true, code });
+      const line = lineOf(pid);
+      if (!line) {
+        return NextResponse.json({ success: false, error: serial ? `${code} belongs to ${serial.itemName}, which is not in this audit.` : "That product is not in this audit." }, { status: 404 });
+      }
+      // A new code: saved as this product's serial number, so it is known next time (and can be picked at billing).
+      if (!serial) {
+        const item: any = await Item.findById(pid).select("name vpCode code").lean();
+        await SerialNumber.create({
+          serialNumber: code,
+          itemId: pid,
+          vpCode: item?.vpCode || item?.code || "-",
+          itemName: item?.name || line.productName || "",
+          status: "AVAILABLE",
+          history: [{ action: "AUDIT_SCAN", date: new Date(), performedBy: actor.name, details: `Saved from the stock audit of ${audit.auditDate}` }],
+        }).catch(() => {});
+      }
+      // One atomic push, only while no line of this audit has the code yet.
+      const pushed = await InventoryAudit.updateOne(
+        { _id: body.auditId, status: "In Progress", "items.scans.code": { $ne: code } },
+        { $push: { "items.$[it].scans": { code, place, at: new Date(), by: actor.name } } },
+        { arrayFilters: [{ "it.productId": pid }] }
+      );
+      if (!pushed.modifiedCount) return NextResponse.json({ success: false, error: `${code} is already counted.`, already: true }, { status: 409 });
+      return NextResponse.json({ success: true, data: await saveLine(pid), savedNew: !serial });
+    }
+
     // Live save: counts are written as they are entered, stamped with who and when.
     if (body.action === "count") {
       if (!mongoose.isValidObjectId(body.auditId)) return NextResponse.json({ success: false, error: "Bad audit id" }, { status: 400 });
       const counts: any[] = Array.isArray(body.counts) ? body.counts : [];
       if (!counts.length) return NextResponse.json({ success: false, error: "Nothing to save." }, { status: 400 });
-      const audit: any = await InventoryAudit.findById(body.auditId).select("status items.productId items.expectedStock").lean();
+      const audit: any = await InventoryAudit.findById(body.auditId).select("status kind items.productId items.expectedStock items.scans").lean();
       if (!audit) return NextResponse.json({ success: false, error: "Audit not found" }, { status: 404 });
       if (audit.status !== "In Progress") {
         return NextResponse.json({ success: false, error: "This audit is already finalised." }, { status: 409 });
@@ -237,8 +386,13 @@ export async function POST(req: Request) {
       for (const c of counts) {
         const pid = String(c.productId || "");
         // A location-wise count (Display, Godam, ...): the physical count is their sum.
-        const locations = c.locations !== undefined ? cleanLocations(c.locations) : null;
+        let locations = c.locations !== undefined ? cleanLocations(c.locations) : null;
         if (c.locations !== undefined && !locations) continue;
+        // Mobile / Electronic audit: the places come from the scans; only Not Billed is typed.
+        if (isScanAudit(audit.kind)) {
+          const line = (audit.items || []).find((i: any) => String(i.productId) === pid);
+          locations = scanLocations(line?.scans, Number(locations?.notBilled) || 0, audit.kind) as any;
+        }
         const phys = locations ? locationTotal(locations) : Number(c.physicalStock);
         if (!expectedBy.has(pid) || !Number.isFinite(phys) || phys < 0 || !Number.isInteger(phys)) continue;
         const condition = ["Good", "Damaged", "Missing", "Other"].includes(c.condition) ? c.condition : "Good";

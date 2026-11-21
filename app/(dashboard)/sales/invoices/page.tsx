@@ -155,7 +155,7 @@ function SalesInvoicesContent() {
         (Array.isArray(inv.items) &&
           inv.items.some(
             (it: any) =>
-              String(it.itemName || "").toLowerCase().includes(q) || String(it.serialNumber || "").toLowerCase().includes(q)
+              String(it.itemName || "").toLowerCase().includes(q) || String(it.serialNumber || "").toLowerCase().includes(q) || String(it.imei || "").toLowerCase().includes(q)
           ));
       const matchesStatus = statusFilter === "all" || inv.status === statusFilter;
       const matchesDate = isDateInRange(inv.date || inv.createdAt, dateRange.start, dateRange.end);

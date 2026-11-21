@@ -184,6 +184,8 @@ function ValueplusInvoiceContent({ invoiceData: propInvoiceData, onBack }: Value
               vpCode: it.vpCode || it.itemCode || "",
               batchNo: it.batchNumber || it.batchNo || "",
               serialNo: it.serialNumber || it.serialImei || "",
+              // A mobile's IMEI, printed under the serial number (owner, 2026-11-21).
+              imei: it.imei || "",
               isWarrantyItem: false,
               hsn: it.hsn || it.hsnCode || "85287217",
               uom: it.unit || "Pcs",
@@ -747,6 +749,11 @@ function ValueplusInvoiceContent({ invoiceData: propInvoiceData, onBack }: Value
                     {it.serialNo && (
                       <div className="text-[9px] font-mono text-slate-700">
                         1 No. : Serial No: <strong>{it.serialNo}</strong>
+                      </div>
+                    )}
+                    {it.imei && (
+                      <div className="text-[9px] font-mono text-slate-700">
+                        IMEI No: <strong>{it.imei}</strong>
                       </div>
                     )}
                     {it.batchNo && (
