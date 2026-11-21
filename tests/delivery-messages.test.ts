@@ -22,10 +22,11 @@ const info = {
   trackUrl: "https://example.test/track/SVAK2026RI00168",
 };
 
-test("driver gets customer name, mobile, address, map link and products with quantity, never the OTP", () => {
+test("driver gets customer name, mobile, address and products with quantity, never the OTP or a map link", () => {
   const m = driverDispatchMessage(info);
-  for (const s of ["JAGDISH", "8009902316", "Medical College Road, Gorakhpur", "• VOLTAS AC 183INV x1", "• Stabilizer x2", "google.com/maps"]) assert.ok(m.includes(s), s);
+  for (const s of ["JAGDISH", "8009902316", "Medical College Road, Gorakhpur", "• VOLTAS AC 183INV x1", "• Stabilizer x2"]) assert.ok(m.includes(s), s);
   assert.ok(!m.includes("4821"));
+  assert.ok(!m.includes("google.com/maps"));
 });
 
 test("customer gets products, driver details, OTP and tracking link", () => {

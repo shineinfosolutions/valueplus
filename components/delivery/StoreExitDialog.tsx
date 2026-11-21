@@ -24,6 +24,8 @@ export interface StoreExitBill {
   /** "pending_handover" for an Immediate Handover bill: finishing it marks it Delivered at the counter. */
   deliveryStatus?: string;
   products: { lineIndex: number; itemName: string; quantity: number; serialNumber: string }[];
+  /** The delivery charge as billed (who pays, and the amount when the customer pays). */
+  billedDelivery?: { paidBy: "us" | "customer"; charge: number };
   storeExit: null | {
     lines: { lineIndex: number; serial: string; serialMatched: boolean; handedOverAt?: string | null; handedOverBy?: string }[];
   };
@@ -66,6 +68,9 @@ export function StoreExitDialog({
   const [driverName, setDriverName] = useState("");
   const [driverPhone, setDriverPhone] = useState("");
   const [vehicleNo, setVehicleNo] = useState("");
+  // Who pays the delivery, asked again here (owner, 2026-11-21); "us": what we pay the driver.
+  const [paidBy, setPaidBy] = useState<"us" | "customer">("us");
+  const [deliveryCost, setDeliveryCost] = useState("");
   const [finishing, setFinishing] = useState(false);
   // The front / back / side photos saved for each product in this sitting, and the WhatsApp share offered after the goods are handed over.
   const [lineFiles, setLineFiles] = useState<Record<number, File[]>>({});
@@ -94,6 +99,8 @@ export function StoreExitDialog({
     setDriverName("");
     setDriverPhone("");
     setVehicleNo("");
+    setPaidBy(bill.billedDelivery?.paidBy || "us");
+    setDeliveryCost("");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [billNo]);
 
@@ -227,7 +234,17 @@ export function StoreExitDialog({
         await fetch("/api/delivery/store-exit", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "finish", invoiceNumber: bill.invoiceNumber, mode, takenByName, takenByPhone, driverName, driverPhone, vehicleNo }),
+          body: JSON.stringify({
+            action: "finish",
+            invoiceNumber: bill.invoiceNumber,
+            mode,
+            takenByName,
+            takenByPhone,
+            driverName,
+            driverPhone,
+            vehicleNo,
+            ...(mode === "handover" || mode === "delivery" ? { deliveryPaidBy: paidBy, deliveryCost: paidBy === "us" ? Number(deliveryCost) || 0 : 0 } : {}),
+          }),
         })
       ).json();
       if (!res.success) {
@@ -273,6 +290,74 @@ export function StoreExitDialog({
       setFinishing(false);
     }
   };
+
+  // The delivery boy list (the same as the dispatch screen).
+  const driverPicker =
+    drivers.length > 0 ? (
+      <select
+        aria-label="Choose a delivery boy"
+        value={drivers.find((d: any) => d.name === driverName)?.id || ""}
+        onChange={(e) => {
+          const d = drivers.find((x: any) => x.id === e.target.value);
+          if (!d) return;
+          setDriverName(d.name);
+          setDriverPhone(String(d.phone || "").replace(/\D/g, "").slice(-10));
+          if (d.vehicleNumber) setVehicleNo(String(d.vehicleNumber).toUpperCase());
+        }}
+        className="mb-1 h-9 w-full rounded-md border border-slate-300 bg-slate-50 px-2 text-xs font-semibold"
+      >
+        <option value="">Choose a delivery boy</option>
+        {drivers.map((d: any) => (
+          <option key={d.id} value={d.id}>{d.name}{d.vehicleNumber ? ` · ${d.vehicleNumber}` : ""}</option>
+        ))}
+      </select>
+    ) : null;
+  const billed = bill?.billedDelivery || { paidBy: "us" as const, charge: 0 };
+  // "Paid by us" needs the driver and our charge before the goods can leave.
+  const chargeMissing = paidBy === "us" && (!driverName.trim() || !(Number(deliveryCost) > 0));
+  const chargeBlock = (withDriver: boolean) => (
+    <div className="space-y-1.5 rounded-xl border border-slate-200 bg-slate-50/60 p-2.5">
+      <p className="text-xs font-black text-slate-800">Delivery charge *</p>
+      <div className="grid grid-cols-2 gap-1 rounded-md bg-slate-100 p-0.5" role="radiogroup" aria-label="Who pays the delivery">
+        {([["customer", "Paid by customer"], ["us", "Paid by us"]] as const).map(([v, label]) => (
+          <button
+            key={v}
+            type="button"
+            role="radio"
+            aria-checked={paidBy === v}
+            onClick={() => setPaidBy(v)}
+            className={`h-8 rounded text-[11px] font-bold ${paidBy === v ? "border border-slate-300 bg-white text-[#30539C] shadow-sm" : "text-slate-500"}`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {paidBy === "customer" ? (
+        <p className="text-[11px] font-semibold text-slate-700">
+          {billed.paidBy === "customer" && billed.charge > 0 ? `₹${billed.charge.toLocaleString("en-IN")} on bill ${billNo} (charged to the customer).` : "No delivery charge on the bill."}
+        </p>
+      ) : (
+        <div className="space-y-1.5">
+          {billed.paidBy === "customer" && billed.charge > 0 && (
+            <p className="rounded bg-amber-50 px-2 py-1 text-[11px] font-semibold text-amber-800">
+              The customer was charged ₹{billed.charge.toLocaleString("en-IN")} on the bill; it stays on the bill.
+            </p>
+          )}
+          {withDriver && (
+            <div>
+              <Label className="text-xs">Driver *</Label>
+              {driverPicker}
+              <Input value={driverName} placeholder="or type the name" onChange={(e) => setDriverName(e.target.value)} />
+            </div>
+          )}
+          <div>
+            <Label className="text-xs">Delivery charge we pay the driver (₹) *</Label>
+            <Input type="number" min="0" inputMode="decimal" value={deliveryCost} onChange={(e) => setDeliveryCost(e.target.value)} className={Number(deliveryCost) > 0 ? "" : "border-rose-300"} />
+          </div>
+        </div>
+      )}
+    </div>
+  );
 
   const cameraTitle = photoProduct && shots.length < SIDES.length ? `${SIDES[shots.length]} photo of ${photoProduct.itemName}` : "Photo";
 
@@ -392,7 +477,8 @@ export function StoreExitDialog({
                   Billed as Immediate Handover. Scan only the products the customer takes now; the rest can be handed over later.
                   {handedCount > 0 ? ` Already handed over: ${handedCount} of ${totalCount}.` : ""}
                 </p>
-                <Button className="w-full bg-emerald-600 hover:bg-emerald-700" disabled={readyNow.length === 0 || finishing} onClick={finish}>
+                {readyNow.length > 0 && chargeBlock(true)}
+                <Button className="w-full bg-emerald-600 hover:bg-emerald-700" disabled={readyNow.length === 0 || finishing || chargeMissing} onClick={finish}>
                   {finishing
                     ? "Saving..."
                     : readyNow.length === 0
@@ -434,25 +520,7 @@ export function StoreExitDialog({
                   <div className="grid grid-cols-2 gap-2">
                     <div>
                       <Label className="text-xs">Driver name *</Label>
-                      {drivers.length > 0 && (
-                        <select
-                          aria-label="Choose a delivery boy"
-                          value={drivers.find((d: any) => d.name === driverName)?.id || ""}
-                          onChange={(e) => {
-                            const d = drivers.find((x: any) => x.id === e.target.value);
-                            if (!d) return;
-                            setDriverName(d.name);
-                            setDriverPhone(String(d.phone || "").replace(/\D/g, "").slice(-10));
-                            if (d.vehicleNumber) setVehicleNo(String(d.vehicleNumber).toUpperCase());
-                          }}
-                          className="mb-1 h-9 w-full rounded-md border border-slate-300 bg-slate-50 px-2 text-xs font-semibold"
-                        >
-                          <option value="">Choose a delivery boy</option>
-                          {drivers.map((d: any) => (
-                            <option key={d.id} value={d.id}>{d.name}{d.vehicleNumber ? ` · ${d.vehicleNumber}` : ""}</option>
-                          ))}
-                        </select>
-                      )}
+                      {driverPicker}
                       <Input value={driverName} placeholder="or type the name" onChange={(e) => setDriverName(e.target.value)} />
                     </div>
                     <div>
@@ -464,11 +532,12 @@ export function StoreExitDialog({
                     <Label className="text-xs">Vehicle number {bill.bajaj ? "* (compulsory for a Bajaj Finance delivery)" : "(optional)"}</Label>
                     <Input value={vehicleNo} onChange={(e) => setVehicleNo(e.target.value.toUpperCase())} />
                   </div>
+                  {chargeBlock(false)}
                   <p className="text-[11px] text-slate-500">The customer gets the delivery OTP on WhatsApp, as from the Order Dispatch screen.</p>
                 </div>
               )}
 
-              <Button className="w-full" disabled={!allDone || !mode || finishing} onClick={finish}>
+              <Button className="w-full" disabled={!allDone || !mode || finishing || (mode === "delivery" && chargeMissing)} onClick={finish}>
                 {finishing ? "Saving..." : mode === "delivery" ? "Out for delivery & send OTP" : mode === "self" ? "Customer took the goods" : "Finish"}
               </Button>
             </div>

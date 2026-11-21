@@ -52,14 +52,16 @@ export async function GET(req: Request) {
       type: { $nin: NOT_A_SALE },
       ...(start || end ? { $or: [{ date: dateQuery }, { deliveredAt: dateQuery }] } : {}),
     })
-      .select("invoiceNumber date deliveredAt customerName customerPhone shippingAddress customerAddress customerCity driverName driverPhone driverVehicleNo vehicleNumber freightPaidBy freightCharges shippingCharges deliveryStatus dispatchType total")
+      .select("invoiceNumber date deliveredAt customerName customerPhone shippingAddress customerAddress customerCity driverName driverPhone driverVehicleNo vehicleNumber freightPaidBy freightCharges shippingCharges deliveryPaidBy deliveryCostByUs deliveryStatus dispatchType total")
       .sort({ date: -1 })
       .lean();
 
     type Row = ReturnType<typeof toRow>;
     function toRow(b: any) {
       const charge = Number(b.freightCharges) || Number(b.shippingCharges) || 0;
-      const paidBy: "us" | "customer" = b.freightPaidBy === "customer" || (!b.freightPaidBy && charge > 0) ? "customer" : "us";
+      // Who paid, as chosen when the goods left (handover / send for delivery, 2026-11-21), else as billed.
+      const billedBy: "us" | "customer" = b.freightPaidBy === "customer" || (!b.freightPaidBy && charge > 0) ? "customer" : "us";
+      const paidBy: "us" | "customer" = b.deliveryPaidBy === "us" || b.deliveryPaidBy === "customer" ? b.deliveryPaidBy : billedBy;
       return {
         invoiceNumber: b.invoiceNumber,
         day: indiaDay(b.deliveredAt) || indiaDay(b.date),
@@ -70,7 +72,9 @@ export async function GET(req: Request) {
         address: b.shippingAddress || b.customerAddress || b.customerCity || "",
         vehicle: String(b.driverVehicleNo || b.vehicleNumber || "").toUpperCase(),
         paidBy,
-        charge: paidBy === "customer" ? charge : 0,
+        charge: paidBy === "customer" && billedBy === "customer" ? charge : 0,
+        // What we pay the driver for this delivery (entered at handover / send for delivery when paid by us).
+        costByUs: paidBy === "us" ? Number(b.deliveryCostByUs) || 0 : 0,
         status: b.deliveryStatus || (b.dispatchType === "delayed_delivery" ? "pending_dispatch" : "delivered"),
         billTotal: Number(b.total) || 0,
       };
@@ -94,6 +98,7 @@ export async function GET(req: Request) {
         paidByUs: us,
         paidByCustomer: rows.length - us,
         customerCharges: rows.reduce((t, r) => t + r.charge, 0),
+        paidByUsAmount: rows.reduce((t, r) => t + r.costByUs, 0),
         delivered: rows.filter((r) => r.status === "delivered").length,
         lastDelivery: sorted[0]?.day || "",
         activeDays: new Set(rows.map((r) => r.day)).size,

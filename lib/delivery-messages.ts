@@ -1,6 +1,6 @@
 /**
  * Out for Delivery WhatsApp messages (owner, 2026-11-19): one to the customer (products, driver, OTP, tracking link)
- * and one to the driver (customer name, mobile, address, products with quantity, map link). The driver never gets
+ * and one to the driver (customer name, mobile, address, products with quantity; no map link, owner 2026-11-21). The driver never gets
  * the OTP: the customer gives it only after checking the goods. No imports: used on the screens and in tests.
  */
 
@@ -57,7 +57,6 @@ export function driverDispatchMessage(d: DispatchInfo): string {
     `👤 *Customer*: ${d.customerName || "—"}`,
     `📞 *Mobile*: ${d.customerPhone || "—"}`,
     `📍 *Address*: ${address || "—"}`,
-    ...(address ? [`🗺️ Map: https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`] : []),
     ``,
     `📦 *Products*:`,
     ...(products.length ? products : ["—"]),

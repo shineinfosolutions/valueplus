@@ -221,6 +221,11 @@ export interface IInvoice extends Document {
   deliverySerialMatched?: boolean;
   deliveryProofAt?: Date | string;
   deliveryProofBy?: string;
+  /** Asked again when the goods leave (owner, 2026-11-21): who pays the delivery, and when "us", what we pay the driver
+   *  (never added to the bill) and who entered it. The bill's own freightPaidBy / freightCharges are not changed. */
+  deliveryPaidBy?: "us" | "customer";
+  deliveryCostByUs?: number;
+  deliveryCostBy?: string;
   deliveredAt?: Date | string;
   /** The product check when the goods leave the store: per product line a serial-number scan (its photo first) and
    *  front / back / side photos, then how they left (customer in person, or sent for delivery). */
@@ -453,6 +458,9 @@ const InvoiceSchema = new Schema<IInvoice>(
     deliverySerialMatched: { type: Boolean, default: false },
     deliveryProofAt: { type: Date },
     deliveryProofBy: { type: String, default: "" },
+    deliveryPaidBy: { type: String, enum: ["us", "customer"] },
+    deliveryCostByUs: { type: Number },
+    deliveryCostBy: { type: String },
     deliveredAt: { type: Date },
     storeExit: { type: mongoose.Schema.Types.Mixed, default: undefined },
 

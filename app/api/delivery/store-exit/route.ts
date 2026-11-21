@@ -6,6 +6,7 @@ import DeliveryChallan from "@/models/DeliveryChallan";
 import AuditLog from "@/models/AuditLog";
 import { getActor } from "@/lib/requirePermission";
 import { checkSerialOnBill } from "@/lib/delivery-serial";
+import { billedDelivery, deliveryChargeRecord } from "@/lib/delivery-charge";
 import { markOutForDelivery } from "@/lib/delivery-dispatch";
 import { normPerson } from "@/lib/lead-share";
 
@@ -93,7 +94,7 @@ function metaOf(invoice: any) {
 }
 
 const LIST_FIELDS =
-  "invoiceNumber date customerName customerPhone salesExecutive deliveryStatus dispatchType financeProvider items.itemName items.quantity items.serialNumber items.salesExecutive storeExit";
+  "invoiceNumber date customerName customerPhone salesExecutive deliveryStatus dispatchType financeProvider items.itemName items.quantity items.serialNumber items.salesExecutive storeExit freightPaidBy freightCharges shippingCharges deliveryPaidBy deliveryCostByUs";
 
 /** One bill as the take-out / handover screens show it. */
 function rowOf(r: any) {
@@ -113,6 +114,8 @@ function rowOf(r: any) {
       serialNumber: line.serialNumber || "",
     })),
     storeExit: metaOf(r),
+    // The delivery charge as billed (shown when "Paid by customer" is chosen at handover / delivery).
+    billedDelivery: billedDelivery(r),
   };
 }
 
@@ -332,9 +335,24 @@ async function finish(req: Request, actor: { id: string; name: string; role: str
   }
   if (invoice.storeExit?.completedAt) return NextResponse.json({ success: false, error: "This bill is already taken out of the store." }, { status: 409 });
 
+  // Who pays the delivery (asked again at handover and at send for delivery): saved with the bill, never changing its total.
+  let chargeRecord: Record<string, any> = {};
+  if (mode === "handover" || mode === "delivery") {
+    const previous = mode === "handover" && invoice.deliveryPaidBy === "us" ? Number(invoice.deliveryCostByUs) || 0 : 0;
+    const charge = deliveryChargeRecord(body, actor.name, previous);
+    if (!charge.ok) return NextResponse.json({ success: false, error: charge.error }, { status: 400 });
+    chargeRecord = charge.record;
+    // Handover paid by us: the driver who took it is counted on Delivery Boy Status.
+    if (mode === "handover" && charge.record.deliveryPaidBy === "us") {
+      chargeRecord.driverName = String(body.driverName || "").trim();
+      const phone = String(body.driverPhone || "").replace(/\D/g, "").slice(-10);
+      if (phone) chargeRecord.driverPhone = phone;
+    }
+  }
+
   // Immediate handover, in one go or in parts: the products checked now are handed over; the bill is Delivered once
   // every product has been handed over.
-  if (mode === "handover") return await handOver(invoice, actor);
+  if (mode === "handover") return await handOver(invoice, actor, chargeRecord);
 
   const done = new Set((invoice.storeExit?.lines || []).map((l: any) => l.lineIndex));
   const missing = productLines(invoice).filter((p) => !done.has(p.lineIndex));
@@ -344,7 +362,7 @@ async function finish(req: Request, actor: { id: string; name: string; role: str
 
   const challan: any = await DeliveryChallan.findOne({ invoiceNumber });
   const now = new Date();
-  const record: Record<string, any> = { "storeExit.mode": mode, "storeExit.completedBy": actor.name, "storeExit.completedAt": now };
+  const record: Record<string, any> = { "storeExit.mode": mode, "storeExit.completedBy": actor.name, "storeExit.completedAt": now, ...chargeRecord };
   let data: any = {};
 
   if (mode === "self") {
@@ -402,7 +420,7 @@ async function finish(req: Request, actor: { id: string; name: string; role: str
  * bill to hand over, the bill becomes Delivered, as the one-go handover always did; otherwise it stays on the handover
  * list with the rest still to give.
  */
-async function handOver(invoice: any, actor: { id: string; name: string; role: string }) {
+async function handOver(invoice: any, actor: { id: string; name: string; role: string }, chargeRecord: Record<string, any> = {}) {
   const invoiceNumber = invoice.invoiceNumber;
   if (invoice.deliveryStatus !== "pending_handover") {
     return NextResponse.json({ success: false, error: "This bill was not billed as an Immediate Handover. Choose how the goods leave the store." }, { status: 400 });
@@ -421,7 +439,7 @@ async function handOver(invoice: any, actor: { id: string; name: string; role: s
   const handed = new Set(lines.filter((l) => l.handedOverAt).map((l) => l.lineIndex));
   const remaining = products.filter((p) => !handed.has(p.lineIndex));
 
-  const record: Record<string, any> = { "storeExit.lines": lines };
+  const record: Record<string, any> = { "storeExit.lines": lines, ...chargeRecord };
   let data: any;
   if (remaining.length === 0) {
     Object.assign(record, {

@@ -22,6 +22,8 @@ type Delivery = {
   vehicle: string;
   paidBy: "us" | "customer";
   charge: number;
+  /** What we pay the driver for this delivery (paid by us, entered when the goods left). */
+  costByUs: number;
   status: string;
 };
 type Boy = {
@@ -39,6 +41,7 @@ type Boy = {
   paidByUs: number;
   paidByCustomer: number;
   customerCharges: number;
+  paidByUsAmount: number;
   delivered: number;
   lastDelivery: string;
   activeDays: number;
@@ -126,6 +129,7 @@ export default function DeliveryBoyStatusPage() {
                 "Paid by us": b.paidByUs,
                 "Paid by customer": b.paidByCustomer,
                 "Customer delivery charges": b.customerCharges,
+                "We pay the driver": b.paidByUsAmount || 0,
                 "Last delivery": b.lastDelivery,
               }))}
               filename="delivery-boy-status"
@@ -193,7 +197,10 @@ export default function DeliveryBoyStatusPage() {
                 <div className="mt-3 grid grid-cols-2 gap-2">
                   <div className="rounded-lg bg-blue-50 border border-blue-100 px-2 py-1.5">
                     <p className="text-[10px] font-bold text-[#30539C] uppercase">Paid by us</p>
-                    <p className="font-mono font-black text-[#30539C]">{b.paidByUs}</p>
+                    <p className="font-mono font-black text-[#30539C]">
+                      {b.paidByUs}
+                      {b.paidByUsAmount > 0 && <span className="text-[10px] font-bold ml-1">({formatCurrency(b.paidByUsAmount)} to pay)</span>}
+                    </p>
                   </div>
                   <div className="rounded-lg bg-emerald-50 border border-emerald-100 px-2 py-1.5">
                     <p className="text-[10px] font-bold text-emerald-700 uppercase">Paid by customer</p>
@@ -230,12 +237,13 @@ export default function DeliveryBoyStatusPage() {
                 <p className="flex items-center gap-1.5 text-slate-700"><MapPin className="w-3.5 h-3.5 text-slate-400" /> {open.address || "—"}</p>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
                 {[
                   { label: "Total", value: String(open.total), cls: "text-slate-900" },
                   { label: "Paid by us", value: String(open.paidByUs), cls: "text-[#30539C]" },
                   { label: "Paid by customer", value: String(open.paidByCustomer), cls: "text-emerald-700" },
                   { label: "Charged to customers", value: formatCurrency(open.customerCharges), cls: "text-emerald-700" },
+                  { label: "We pay the driver", value: formatCurrency(open.paidByUsAmount || 0), cls: "text-[#30539C]" },
                 ].map((c) => (
                   <div key={c.label} className="rounded-xl border border-slate-200 p-2">
                     <p className="text-[10px] font-bold text-slate-500 uppercase">{c.label}</p>
@@ -291,7 +299,7 @@ export default function DeliveryBoyStatusPage() {
                             {d.paidBy === "customer" ? (
                               <span className="text-emerald-700 font-bold">Customer {formatCurrency(d.charge)}</span>
                             ) : (
-                              <span className="text-[#30539C] font-bold">Us</span>
+                              <span className="text-[#30539C] font-bold">Us{d.costByUs > 0 ? ` ${formatCurrency(d.costByUs)}` : ""}</span>
                             )}
                           </td>
                           <td className="px-2 py-2 whitespace-nowrap">

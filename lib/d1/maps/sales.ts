@@ -245,6 +245,9 @@ export const INVOICE_DELIVERY_FIELDS: FieldDef[] = [
   ["deliveryProofAt", "date"],
   ["deliveryProofBy", "text"],
   ["storeExit", "json"],
+  ["deliveryPaidBy", "text"],
+  ["deliveryCostByUs", "real"],
+  ["deliveryCostBy", "text"],
 ];
 
 export const INVOICE_ITEM_FIELDS: FieldDef[] = [
