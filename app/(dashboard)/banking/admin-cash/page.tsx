@@ -1,6 +1,8 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { RangeCalendar } from "@/components/shared/RangeCalendar";
+import { rangeLabel } from "@/lib/range-pick";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useSession } from "next-auth/react";
 import { PageShell } from "@/components/shared/page-shell";
@@ -71,6 +73,8 @@ export default function AdminCashPage() {
   const [period, setPeriod] = useState<Period>("all");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
+  // Custom period: one calendar, first tap From, second tap To (owner, 2026-11-21).
+  const [calOpen, setCalOpen] = useState(false);
   const [kind, setKind] = useState("all");
   const [addOpen, setAddOpen] = useState(false);
   const [cancelling, setCancelling] = useState<any | null>(null);
@@ -215,16 +219,33 @@ export default function AdminCashPage() {
             </p>
           )}
 
+          <RangeCalendar
+            open={calOpen}
+            from={from || undefined}
+            to={to || undefined}
+            onApply={(f, t) => {
+              setFrom(f);
+              setTo(t);
+              setCalOpen(false);
+            }}
+            onClose={() => setCalOpen(false)}
+          />
           <div className="data-table-container">
             <div className="flex flex-wrap items-center gap-2 p-3 border-b">
-              <select value={period} onChange={(e) => setPeriod(e.target.value as Period)} className="h-9 rounded-md border border-slate-300 bg-white px-2 text-xs font-semibold">
+              <select
+                value={period}
+                onChange={(e) => {
+                  setPeriod(e.target.value as Period);
+                  if (e.target.value === "custom") setCalOpen(true);
+                }}
+                className="h-9 rounded-md border border-slate-300 bg-white px-2 text-xs font-semibold"
+              >
                 {PERIODS.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
               </select>
               {period === "custom" && (
-                <>
-                  <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="h-9 w-40" aria-label="From date" />
-                  <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="h-9 w-40" aria-label="To date" />
-                </>
+                <Button type="button" variant="outline" size="sm" className="h-9 text-xs font-semibold" onClick={() => setCalOpen(true)}>
+                  📅 {from ? rangeLabel(from, to || from) : "Choose dates"}
+                </Button>
               )}
               <select value={kind} onChange={(e) => setKind(e.target.value)} className="h-9 rounded-md border border-slate-300 bg-white px-2 text-xs font-semibold">
                 <option value="all">All entries</option>

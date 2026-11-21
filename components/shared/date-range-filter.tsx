@@ -9,16 +9,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogFooter,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Button } from "@/components/ui/button";
+import { RangeCalendar } from "@/components/shared/RangeCalendar";
+import { rangeLabel } from "@/lib/range-pick";
 import { todayInIndia } from "@/lib/today";
 
 export const DATE_FILTER_OPTIONS = [
@@ -122,9 +114,9 @@ export function DateRangeFilter({
   showIcon = false,
   placeholder = "Select Date",
 }: DateRangeFilterProps) {
+  // Custom range: one calendar, first tap From, second tap To (owner, 2026-11-21, like Petpooja POS).
   const [customModalOpen, setCustomModalOpen] = useState(false);
-  const [tempStart, setTempStart] = useState(() => todayInIndia());
-  const [tempEnd, setTempEnd] = useState(() => todayInIndia());
+  const [applied, setApplied] = useState<{ from: string; to: string } | null>(null);
 
   const handleSelectChange = (val: string) => {
     if (val === "Custom Date") {
@@ -135,9 +127,10 @@ export function DateRangeFilter({
     }
   };
 
-  const handleApplyCustom = () => {
+  const handleApplyCustom = (from: string, to: string) => {
     setCustomModalOpen(false);
-    onChange("Custom Date", tempStart, tempEnd);
+    setApplied({ from, to });
+    onChange("Custom Date", from, to);
   };
 
   return (
@@ -146,56 +139,31 @@ export function DateRangeFilter({
         <SelectTrigger className={`h-8 text-xs font-semibold bg-slate-50 border-slate-300 text-slate-700 shadow-sm hover:bg-slate-100/80 transition-colors ${className}`}>
           <div className="flex items-center gap-1.5 truncate">
             {showIcon && <CalendarIcon className="w-3.5 h-3.5 text-slate-500 shrink-0" />}
-            <SelectValue placeholder={placeholder} />
+            {value === "Custom Date" && applied ? <span className="truncate">{rangeLabel(applied.from, applied.to)}</span> : <SelectValue placeholder={placeholder} />}
           </div>
         </SelectTrigger>
         <SelectContent className="text-xs">
           {DATE_FILTER_OPTIONS.map((opt) => (
-            <SelectItem key={opt.value} value={opt.value} className="text-xs py-1.5 cursor-pointer">
+            <SelectItem
+              key={opt.value}
+              value={opt.value}
+              className="text-xs py-1.5 cursor-pointer"
+              // Choosing Custom again (already chosen) opens the calendar too.
+              onPointerUp={opt.value === "Custom Date" && value === "Custom Date" ? () => setCustomModalOpen(true) : undefined}
+            >
               {opt.label}
             </SelectItem>
           ))}
         </SelectContent>
       </Select>
 
-      {/* Custom Date Range Picker Modal */}
-      <Dialog open={customModalOpen} onOpenChange={setCustomModalOpen}>
-        <DialogContent className="max-w-sm p-5">
-          <DialogHeader>
-            <DialogTitle className="text-base font-bold flex items-center gap-2 text-slate-800">
-              <CalendarIcon className="w-4 h-4 text-[#3F63AD]" /> Custom Date Range
-            </DialogTitle>
-          </DialogHeader>
-          <div className="space-y-3.5 pt-2">
-            <div>
-              <Label className="text-xs font-semibold text-slate-600">From Date (Start)</Label>
-              <Input
-                type="date"
-                value={tempStart}
-                onChange={(e) => setTempStart(e.target.value)}
-                className="h-9 text-xs mt-1"
-              />
-            </div>
-            <div>
-              <Label className="text-xs font-semibold text-slate-600">To Date (End)</Label>
-              <Input
-                type="date"
-                value={tempEnd}
-                onChange={(e) => setTempEnd(e.target.value)}
-                className="h-9 text-xs mt-1"
-              />
-            </div>
-          </div>
-          <DialogFooter className="pt-3 gap-2">
-            <Button type="button" variant="outline" size="sm" onClick={() => setCustomModalOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="button" size="sm" onClick={handleApplyCustom} className="bg-[#3F63AD] hover:bg-[#2E4F95] text-white font-bold">
-              Apply Range
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <RangeCalendar
+        open={customModalOpen}
+        from={applied?.from}
+        to={applied?.to}
+        onApply={handleApplyCustom}
+        onClose={() => setCustomModalOpen(false)}
+      />
     </>
   );
 }
