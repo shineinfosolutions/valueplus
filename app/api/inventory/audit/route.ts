@@ -12,6 +12,7 @@ import { readStock } from "@/lib/repo/stock/shadow-read";
 import { auditKindOf, cleanLocations, locationTotal } from "@/lib/audit-locations";
 import { alikeKey, alikePattern, isScanAudit, isScanPlace, scanKey, scanLocations } from "@/lib/audit-scan";
 import SerialNumber from "@/models/SerialNumber";
+import { qrParts } from "@/lib/delivery-serial";
 import Invoice from "@/models/Invoice";
 import PurchaseEntry from "@/models/PurchaseEntry";
 import { makePhotoCode, photoLinkSecret } from "@/lib/photo-link";
@@ -294,7 +295,20 @@ export async function POST(req: Request) {
       const audit: any = await InventoryAudit.findById(body.auditId);
       if (!audit) return NextResponse.json({ success: false, error: "Audit not found" }, { status: 404 });
       if (audit.status !== "In Progress") return NextResponse.json({ success: false, error: "This audit is already finalised." }, { status: 409 });
-      const code = scanKey(body.code);
+      let code = scanKey(body.code);
+      // A QR code made of parts (Bajaj: "I55718178/410701/.../SN48102"): when a part of 8+ characters is inside a saved
+      // serial number, the scan stands for that serial (so the same box is never counted twice).
+      if (body.action === "scan" && /[\/|;,]/.test(String(body.code || ""))) {
+        for (const part of qrParts(String(body.code))) {
+          if (part.length < 8) continue;
+          const pat = new RegExp(alikePattern(part).source.replace(/^\^|\$$/g, ""), "i");
+          const hit: any = await SerialNumber.findOne({ serialNumber: { $regex: pat } }).select("serialNumber").lean();
+          if (hit) {
+            code = scanKey(hit.serialNumber);
+            break;
+          }
+        }
+      }
       if (code.length < 4) return NextResponse.json({ success: false, error: "That barcode could not be read. Scan again." }, { status: 400 });
       const lineOf = (pid: string) => audit.items.find((i: any) => String(i.productId) === pid);
 

@@ -27,4 +27,10 @@ test("QR code: a Bajaj sticker serial written with spaces; a link's last part", 
   assert.equal(checkSerialOnBill("https://example.test/p/Z99999X1", [{ serialNumber: "U48102I55718178" }]).matched, false);
 });
 
+test("Bajaj QR made of parts matches the bill serial; a different box does not", () => {
+  const items = [{ serialNumber: "U-48102I55718178" }];
+  assert.equal(checkSerialOnBill("I55718178/410701/1000826/202506/Rs 5690/SN48102", items).matched, true);
+  assert.equal(checkSerialOnBill("I55799999/410701/1000826/202506/Rs 5690/SN48102", items).matched, false);
+});
+
 console.log(`\n${passed} tests passed`);
