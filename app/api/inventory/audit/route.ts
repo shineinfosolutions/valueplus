@@ -310,6 +310,11 @@ export async function POST(req: Request) {
         }
       }
       if (code.length < 4) return NextResponse.json({ success: false, error: "That barcode could not be read. Scan again." }, { status: 400 });
+      // A QR code that is only a website link (e.g. the e-waste page printed on every Realme box) is no serial number
+      // (owner, 2026-11-22): it would make every box look like the same piece.
+      if (body.action === "scan" && /^(https?:\/\/|www\.)/i.test(String(body.code || "").trim()) && !/\d/.test(code)) {
+        return NextResponse.json({ success: false, error: "This QR code is a website link, not a serial number. Scan the IMEI / serial number barcode." }, { status: 400 });
+      }
       const lineOf = (pid: string) => audit.items.find((i: any) => String(i.productId) === pid);
 
       // The line's count again from its scans as now saved (two people may scan at once; each scan is one atomic push).
@@ -374,6 +379,11 @@ export async function POST(req: Request) {
         if (sold) return NextResponse.json({ success: false, error: `IMEI ${code} was sold on bill ${sold.invoiceNumber}. It is not counted.` }, { status: 409 });
       }
       const pid = serial ? String(serial.itemId) : fromPurchase || String(body.productId || "");
+      // A code not saved anywhere must look like a whole serial / IMEI before it is saved: half a code ("041913") would
+      // later match the wrong piece (owner, 2026-11-22).
+      if (!serial && !fromPurchase && code.length < 8) {
+        return NextResponse.json({ success: false, error: `${code} is too short for a serial number. Scan the full IMEI / serial number barcode.` }, { status: 400 });
+      }
       if (!pid) return NextResponse.json({ success: true, needsProduct: true, code });
       const line = lineOf(pid);
       if (!line) {

@@ -34,6 +34,7 @@ import Link from "next/link";
 import { TableShimmer } from "@/components/shared/shimmer-skeleton";
 import { ExportMenu } from "@/components/shared/ExportMenu";
 import { checkSerialOnBill } from "@/lib/delivery-serial";
+import { amountStatusText, customerDue } from "@/lib/store-exit-due";
 import { DeliveryShareDialog, type DeliveryShare } from "@/components/delivery/DeliveryShareDialog";
 
 export default function DriverDeliveriesPage() {
@@ -237,7 +238,10 @@ export default function DriverDeliveriesPage() {
           at: new Date(),
           by: driverName,
           how: "Delivered by delivery boy",
-          files: photos,
+          status: "Delivered",
+          sellingDate: String(selectedOrder.date || "").slice(0, 10),
+          amountStatus: amountStatusText(customerDue(selectedOrder)),
+          files: [...scanList.map((sc) => sc.photo), ...photos],
         });
         setOtpModalOpen(false);
         fetchDriverOrders();

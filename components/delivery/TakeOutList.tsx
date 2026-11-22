@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { StoreExitDialog, type StoreExitBill } from "@/components/delivery/StoreExitDialog";
+import { amountStatusText } from "@/lib/store-exit-due";
 import { DeliveryShareDialog, type DeliveryShare } from "@/components/delivery/DeliveryShareDialog";
 import { StoreExitPhotos } from "@/components/delivery/StoreExitPhotos";
 import { cn, formatDate } from "@/lib/utils";
@@ -47,8 +48,8 @@ export function TakeOutList({
     try {
       const files: File[] = [];
       for (const l of r.storeExit?.lines || []) {
-        // Photo 0 of each product is its serial barcode scan: only the front, back and side photos are shared.
-        for (let n = 1; n < (Number(l.photoCount) || 0); n++) {
+        // Photo 0 of each product is its serial barcode scan, photo 1 its front: those two go in the small picture.
+        for (let n = 0; n < Math.min(2, Number(l.photoCount) || 0); n++) {
           const res = await fetch(`/api/delivery/store-exit?invoiceNumber=${encodeURIComponent(r.invoiceNumber)}&line=${l.lineIndex}&n=${n}`);
           if (!res.ok) continue;
           const blob = await res.blob();
@@ -64,6 +65,9 @@ export function TakeOutList({
         at: se.completedAt || new Date(),
         by: se.completedBy || "Staff",
         how: se.mode === "handover" ? "Immediate handover" : se.mode === "self" ? `Taken by ${se.takenByName || "the customer"}` : "Sent for delivery",
+        status: se.mode === "delivery" ? "Out for delivery" : "Delivered",
+        sellingDate: String(r.date || "").slice(0, 10),
+        amountStatus: amountStatusText(Number(r.due) || 0, r.dueApproval),
         files,
       });
     } finally {

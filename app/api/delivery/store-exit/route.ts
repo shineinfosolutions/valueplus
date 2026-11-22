@@ -10,6 +10,8 @@ import { billedDelivery, deliveryChargeRecord } from "@/lib/delivery-charge";
 import { deliveryAddressOf, deliveryAddressRecord } from "@/lib/delivery-address";
 import { markOutForDelivery } from "@/lib/delivery-dispatch";
 import { normPerson } from "@/lib/lead-share";
+import { customerDue, dueBlocked } from "@/lib/store-exit-due";
+import { notifyAdmins } from "@/lib/notify";
 
 export const dynamic = "force-dynamic";
 
@@ -95,7 +97,7 @@ function metaOf(invoice: any) {
 }
 
 const LIST_FIELDS =
-  "invoiceNumber date customerName customerPhone salesExecutive deliveryStatus dispatchType financeProvider items.itemName items.quantity items.serialNumber items.salesExecutive storeExit freightPaidBy freightCharges shippingCharges deliveryPaidBy deliveryCostByUs shippingAddress customerAddress customerCity";
+  "invoiceNumber date customerName customerPhone salesExecutive deliveryStatus dispatchType financeProvider items.itemName items.quantity items.serialNumber items.salesExecutive storeExit freightPaidBy freightCharges shippingCharges deliveryPaidBy deliveryCostByUs shippingAddress customerAddress customerCity balanceAmount total paymentMode financeProvider financeDoId payments.mode payments.amount";
 
 /** One bill as the take-out / handover screens show it. */
 function rowOf(r: any) {
@@ -119,6 +121,10 @@ function rowOf(r: any) {
     billedDelivery: billedDelivery(r),
     // Where the goods go (it can be changed at Send for delivery / a handover our driver takes).
     deliveryAddress: deliveryAddressOf(r),
+    // Money the customer still owes, and the Admin's approval to let the goods leave anyway (owner, 2026-11-22).
+    due: customerDue(r),
+    dueApproval: r.storeExit?.dueApproval || null,
+    total: Number(r.total) || 0,
   };
 }
 
@@ -188,6 +194,40 @@ export async function GET(req: Request) {
     const url = new URL(req.url);
     await connectToDatabase();
 
+    // One bill's due and approval (the handover screen checks it while the Admin decides).
+    const dueOf = url.searchParams.get("dueOf");
+    if (dueOf) {
+      const inv: any = await Invoice.findOne({ invoiceNumber: dueOf }).select("balanceAmount paymentMode financeProvider financeDoId payments storeExit.dueApproval").lean();
+      if (!inv) return NextResponse.json({ success: false, error: "Bill not found." }, { status: 404 });
+      return NextResponse.json({ success: true, data: { due: customerDue(inv), dueApproval: inv.storeExit?.dueApproval || null } });
+    }
+
+    // The Admin's popup: bills waiting for a store-out approval because money is due (owner, 2026-11-22).
+    if (url.searchParams.get("dueApprovals") === "1") {
+      if (!["admin", "superadmin"].includes(actor.role)) return NextResponse.json({ success: true, data: [] });
+      const rows: any[] = await Invoice.find({ "storeExit.dueApproval.status": "pending" })
+        .select("invoiceNumber date customerName customerPhone total paidAmount balanceAmount salesExecutive items.itemName items.quantity storeExit.dueApproval")
+        .sort({ "storeExit.dueApproval.requestedAt": -1 })
+        .limit(50)
+        .lean();
+      return NextResponse.json({
+        success: true,
+        data: rows.map((r) => ({
+          invoiceNumber: r.invoiceNumber,
+          date: String(r.date || "").slice(0, 10),
+          customerName: r.customerName,
+          customerPhone: r.customerPhone,
+          salesExecutive: r.salesExecutive,
+          total: Number(r.total) || 0,
+          paid: Number(r.paidAmount) || 0,
+          due: Number(r.storeExit?.dueApproval?.amount) || Number(r.balanceAmount) || 0,
+          products: (r.items || []).map((it: any) => (Number(it.quantity) > 1 ? `${it.itemName} x${it.quantity}` : it.itemName)),
+          requestedBy: r.storeExit?.dueApproval?.requestedBy || "",
+          requestedAt: r.storeExit?.dueApproval?.requestedAt || null,
+        })),
+      });
+    }
+
     // One photo
     const photoOf = url.searchParams.get("invoiceNumber");
     if (photoOf) {
@@ -255,10 +295,15 @@ export async function POST(req: Request) {
     await connectToDatabase();
 
     const isJson = (req.headers.get("content-type") || "").includes("application/json");
-    if (isJson) return await finish(req, actor);
+    if (isJson) {
+      const peek = await req.clone().json().catch(() => ({}));
+      if (peek.action === "due-request" || peek.action === "due-decide") return await dueAction(peek, actor);
+      return await finish(req, actor);
+    }
 
-    // ── One product: serial scan + 3 photos ──
+    // ── One product: serial scan + 3 photos (or the group photo of the products leaving now) ──
     const form = await req.formData();
+    if (form.get("group") === "1") return await saveGroupPhoto(form, actor);
     const invoiceNumber = String(form.get("invoiceNumber") || "").trim();
     const lineIndex = Number(form.get("lineIndex"));
     const serial = String(form.get("serial") || "").trim();
@@ -283,6 +328,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ success: false, error: "This bill was not made under your name." }, { status: 403 });
     }
     if (invoice.storeExit?.completedAt) return NextResponse.json({ success: false, error: "This bill is already taken out of the store." }, { status: 409 });
+    if (dueBlocked(invoice)) return dueRefusal(invoice);
     const target = productLines(invoice).find((p) => p.lineIndex === lineIndex);
     if (!target) return NextResponse.json({ success: false, error: "That product is not on this bill." }, { status: 400 });
     if ((invoice.storeExit?.lines || []).some((l: any) => l.lineIndex === lineIndex && l.handedOverAt)) {
@@ -337,6 +383,7 @@ async function finish(req: Request, actor: { id: string; name: string; role: str
     return NextResponse.json({ success: false, error: "This bill was not made under your name." }, { status: 403 });
   }
   if (invoice.storeExit?.completedAt) return NextResponse.json({ success: false, error: "This bill is already taken out of the store." }, { status: 409 });
+  if (dueBlocked(invoice)) return dueRefusal(invoice);
 
   // Who pays the delivery (asked again at handover and at send for delivery): saved with the bill, never changing its total.
   let chargeRecord: Record<string, any> = {};
@@ -516,3 +563,90 @@ async function handOver(invoice: any, actor: { id: string; name: string; role: s
 
   return NextResponse.json({ success: true, data });
 }
+
+const inr = (n: number) => `₹${Math.round(Number(n) || 0).toLocaleString("en-IN")}`;
+
+function dueRefusal(invoice: any) {
+  const a = invoice.storeExit?.dueApproval;
+  const due = customerDue(invoice);
+  const why =
+    a?.status === "pending"
+      ? "The Admin has been asked; wait for the approval."
+      : a?.status === "rejected"
+      ? `The Admin did not approve${a.note ? `: ${a.note}` : ""}.`
+      : "Ask the Admin to approve.";
+  return NextResponse.json({ success: false, dueBlocked: true, due, error: `${inr(due)} is still due on bill ${invoice.invoiceNumber}. ${why}` }, { status: 403 });
+}
+
+/**
+ * A bill with money due (owner, 2026-11-22): the staff asks the Admin (`due-request`, the Admins get a notification
+ * and the popup), the Admin approves or rejects (`due-decide`). Kept on the bill as storeExit.dueApproval.
+ */
+async function dueAction(body: any, actor: { id: string; name: string; role: string }) {
+  const invoiceNumber = String(body.invoiceNumber || "").trim();
+  const invoice: any = await Invoice.findOne({ invoiceNumber }).select("invoiceNumber customerName customerPhone total balanceAmount paymentMode financeProvider financeDoId payments storeExit status salesExecutive").lean();
+  if (!invoice) return NextResponse.json({ success: false, error: "Bill not found." }, { status: 404 });
+  const due = customerDue(invoice);
+  const now = new Date();
+
+  if (body.action === "due-request") {
+    if (due <= 0) return NextResponse.json({ success: true, data: { due: 0 } });
+    const cur = invoice.storeExit?.dueApproval;
+    if (cur?.status === "approved" && (Number(cur.amount) || 0) >= due - 0.5) return NextResponse.json({ success: true, data: { dueApproval: cur } });
+    const approval = { status: "pending", amount: due, requestedBy: actor.name, requestedAt: now };
+    await Invoice.updateOne({ _id: invoice._id }, { $set: invoice.storeExit ? { "storeExit.dueApproval": approval } : { storeExit: { dueApproval: approval } } });
+    await notifyAdmins({
+      type: "approval_request",
+      title: `Store-out approval: ${inr(due)} due on ${invoiceNumber}`,
+      message: `${invoice.customerName || "Customer"} · bill ${inr(invoice.total)} · due ${inr(due)} · asked by ${actor.name}`,
+      link: `/invoice?id=${encodeURIComponent(invoiceNumber)}`,
+      createdBy: actor.name,
+      refType: "store-exit-due",
+      refId: invoiceNumber,
+    });
+    return NextResponse.json({ success: true, data: { dueApproval: approval } });
+  }
+
+  // due-decide
+  if (!["admin", "superadmin"].includes(actor.role)) return NextResponse.json({ success: false, error: "Only the Admin can approve this." }, { status: 403 });
+  const decision = body.decision === "approve" ? "approved" : body.decision === "reject" ? "rejected" : "";
+  if (!decision) return NextResponse.json({ success: false, error: "Approve or reject." }, { status: 400 });
+  const prev = invoice.storeExit?.dueApproval || {};
+  const approval = { ...prev, status: decision, amount: due, decidedBy: actor.name, decidedAt: now, note: String(body.note || "").slice(0, 300) };
+  await Invoice.updateOne({ _id: invoice._id }, { $set: invoice.storeExit ? { "storeExit.dueApproval": approval } : { storeExit: { dueApproval: approval } } });
+  await AuditLog.create({
+    action: decision === "approved" ? "store.exit.due.approve" : "store.exit.due.reject",
+    entityType: "Invoice",
+    entityRef: invoiceNumber,
+    entityId: String(invoice._id),
+    partyName: invoice.customerName || "",
+    amount: due,
+    reason: `${decision === "approved" ? "Approved" : "Rejected"} taking the goods out with ${inr(due)} due${approval.note ? `: ${approval.note}` : ""}`,
+    performedBy: actor.name,
+    performedByUserId: actor.id,
+    performedByRole: actor.role,
+    pinVerified: false,
+    metadata: { due, requestedBy: prev.requestedBy || "" },
+  }).catch(() => {});
+  return NextResponse.json({ success: true, data: { dueApproval: approval } });
+}
+
+/** The group photo of the products leaving now (one per sitting), kept with the bill's store-exit photos. */
+async function saveGroupPhoto(form: FormData, actor: { id: string; name: string; role: string }) {
+  const invoiceNumber = String(form.get("invoiceNumber") || "").trim();
+  const file = form.get("file");
+  if (!invoiceNumber || !(file instanceof File)) return NextResponse.json({ success: false, error: "Take the group photo first." }, { status: 400 });
+  if (!TYPES[file.type]) return NextResponse.json({ success: false, error: "The photo must be a JPG, PNG or WebP image." }, { status: 400 });
+  if (file.size > MAX_BYTES) return NextResponse.json({ success: false, error: "The photo is too big (8 MB at most)." }, { status: 400 });
+  const invoice: any = await Invoice.findOne({ invoiceNumber }).select("_id storeExit salesExecutive items").lean();
+  if (!invoice) return NextResponse.json({ success: false, error: "Bill not found." }, { status: 404 });
+  if (!mayWorkOn(invoice, actor)) return NextResponse.json({ success: false, error: "This bill was not made under your name." }, { status: 403 });
+  const r2 = bucket();
+  if (!r2) return NextResponse.json({ success: false, error: "Photo storage is not set up." }, { status: 500 });
+  const key = `store-exit/${invoiceNumber.replace(/[^A-Za-z0-9_-]/g, "_")}-group-${Date.now()}.${TYPES[file.type]}`;
+  await r2.put(key, await file.arrayBuffer(), { httpMetadata: { contentType: file.type }, customMetadata: { invoiceNumber, uploadedBy: actor.name } });
+  if (invoice.storeExit) await Invoice.updateOne({ _id: invoice._id }, { $push: { "storeExit.groupPhotoKeys": key } });
+  else await Invoice.updateOne({ _id: invoice._id }, { $set: { storeExit: { groupPhotoKeys: [key] } } });
+  return NextResponse.json({ success: true, data: { key } });
+}
+

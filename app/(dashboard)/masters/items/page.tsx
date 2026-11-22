@@ -700,6 +700,21 @@ function ItemsPageContent() {
     queryClient.invalidateQueries({ queryKey: ["cleanup-ai-plus"] });
   };
 
+  // One-time (owner, 2026-11-22): the Realme 16x / 16T stock and codes fix (shown until it is done).
+  const { data: realmeLeft } = useQuery({
+    queryKey: ["fix-realme"],
+    enabled: isAdminOnly,
+    queryFn: async () => Boolean((await (await fetch("/api/admin/fix-realme")).json())?.data?.left),
+  });
+  const fixRealme = async () => {
+    if (!(await appConfirm("Fix Realme: stock 16x 6/128 Glory White −1 and 16T 6/128 Aurora Green +1 (the phone IMEI 868085085041913 is a 16T), move IMEI 860723080403294 to the 16x, delete the wrong codes saved in the audit (Realme e-waste link, 041913, 451113) and correct today's Mobile audit?"))) return;
+    const json = await (await fetch("/api/admin/fix-realme", { method: "POST" })).json();
+    if (!json.success) return toast.error(json.error || "Could not fix.");
+    toast.success(`Done: ${(json.data?.done || []).join(", ")}`);
+    queryClient.invalidateQueries({ queryKey: ["items"] });
+    queryClient.invalidateQueries({ queryKey: ["fix-realme"] });
+  };
+
   return (
     <PageShell
       title="Master Stock & Products"
@@ -708,6 +723,11 @@ function ItemsPageContent() {
       actions={
         isSuperAdminOrAdmin ? (
           <div className="flex flex-wrap items-center gap-2">
+            {realmeLeft && (
+              <Button size="sm" className="bg-amber-600 text-xs text-white hover:bg-amber-700" onClick={fixRealme}>
+                Fix Realme 16x / 16T stock &amp; codes
+              </Button>
+            )}
             {aiPlusLeft && (
               <Button size="sm" variant="destructive" className="text-xs" onClick={deleteAiPlus}>
                 Delete test product Ai+ Mobile

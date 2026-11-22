@@ -10,6 +10,7 @@ import { FinancePayoutReminder } from "@/components/shared/FinancePayoutReminder
 import { PendingEstimatePopup } from "@/components/shared/PendingEstimatePopup";
 import { PendingLeavePopup } from "@/components/shared/PendingLeavePopup";
 import { PendingDiscountPopup } from "@/components/shared/PendingDiscountPopup";
+import { DueApprovalPopup } from "@/components/shared/DueApprovalPopup";
 import { LeadShareInbox } from "@/components/shared/LeadShareInbox";
 import { UnreadNotificationPopup } from "@/components/shared/UnreadNotificationPopup";
 import { LeadsLoginPopup } from "@/components/shared/LeadsLoginPopup";
@@ -54,6 +55,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         <PendingEstimatePopup />
         <PendingLeavePopup />
         <PendingDiscountPopup />
+        <DueApprovalPopup />
         <LeadShareInbox />
 
         {/* Every unread notification, each time the app is opened, until it is read */}

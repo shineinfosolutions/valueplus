@@ -12,6 +12,7 @@ import { checkSerialOnBill } from "@/lib/delivery-serial";
 import { openWhatsApp } from "@/lib/whatsapp-open";
 import { useSession } from "next-auth/react";
 import { DeliveryShareDialog, type DeliveryShare } from "@/components/delivery/DeliveryShareDialog";
+import { amountStatusText, type DueApproval } from "@/lib/store-exit-due";
 
 /** The three product photos after the serial barcode scan. */
 const SIDES = ["Front", "Back", "Side"] as const;
@@ -28,6 +29,11 @@ export interface StoreExitBill {
   billedDelivery?: { paidBy: "us" | "customer"; charge: number };
   /** Where the goods go (the bill's delivery address, else the customer's). */
   deliveryAddress?: string;
+  /** Bill date (the selling date in the WhatsApp message). */
+  date?: string;
+  /** Money the customer still owes, and the Admin's approval to let the goods leave anyway. */
+  due?: number;
+  dueApproval?: DueApproval | null;
   storeExit: null | {
     lines: { lineIndex: number; serial: string; serialMatched: boolean; handedOverAt?: string | null; handedOverBy?: string }[];
   };
@@ -90,6 +96,61 @@ export function StoreExitDialog({
   }, []);
 
   const billNo = bill?.invoiceNumber || "";
+  // Money due on the bill (owner, 2026-11-22): nothing is scanned until the Admin approves; checked every 5 seconds
+  // while the Admin is deciding.
+  const [approval, setApproval] = useState<DueApproval | null>(null);
+  const [asking, setAsking] = useState(false);
+  useEffect(() => setApproval(bill?.dueApproval || null), [billNo]); // eslint-disable-line react-hooks/exhaustive-deps
+  const due = Number(bill?.due) || 0;
+  const dueLocked = due > 0 && !(approval?.status === "approved" && (Number(approval.amount) || 0) >= due - 0.5);
+  useEffect(() => {
+    if (!billNo || !dueLocked || approval?.status !== "pending") return;
+    const t = setInterval(async () => {
+      const json = await (await fetch(`/api/delivery/store-exit?dueOf=${encodeURIComponent(billNo)}`)).json().catch(() => null);
+      if (json?.success && json.data?.dueApproval) setApproval(json.data.dueApproval);
+    }, 5000);
+    return () => clearInterval(t);
+  }, [billNo, dueLocked, approval?.status]);
+  const askAdmin = async () => {
+    setAsking(true);
+    try {
+      const json = await (
+        await fetch("/api/delivery/store-exit", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "due-request", invoiceNumber: billNo }) })
+      ).json();
+      if (!json.success) return toast.error(json.error || "Could not ask the Admin.");
+      setApproval(json.data?.dueApproval || null);
+      toast.success("The Admin has been asked. This screen opens by itself once approved.");
+    } finally {
+      setAsking(false);
+    }
+  };
+  // The group photo of all the products leaving now (one per sitting), and each product's barcode scan photo.
+  const [groupPhoto, setGroupPhoto] = useState<File | null>(null);
+  const [groupCamOpen, setGroupCamOpen] = useState(false);
+  const [groupSaving, setGroupSaving] = useState(false);
+  const [scanFiles, setScanFiles] = useState<Record<number, File>>({});
+  useEffect(() => {
+    setGroupPhoto(null);
+    setScanFiles({});
+  }, [billNo]);
+  const saveGroupPhoto = async (file: File) => {
+    setGroupCamOpen(false);
+    setGroupSaving(true);
+    try {
+      const form = new FormData();
+      form.append("group", "1");
+      form.append("invoiceNumber", billNo);
+      form.append("file", file);
+      const json = await (await fetch("/api/delivery/store-exit", { method: "POST", body: form })).json();
+      if (!json.success) return toast.error(json.error || "Could not save the group photo.");
+      setGroupPhoto(file);
+      toast.success("✓ Group photo saved.");
+    } catch {
+      toast.error("Could not save the group photo. Check the connection.");
+    } finally {
+      setGroupSaving(false);
+    }
+  };
   const isHandover = bill?.deliveryStatus === "pending_handover";
   useEffect(() => {
     if (!bill) return;
@@ -192,6 +253,7 @@ export function StoreExitDialog({
       }
       setDoneLines((d) => ({ ...d, [lineIndex]: sc.code }));
       setLineFiles((m) => ({ ...m, [lineIndex]: all }));
+      setScanFiles((m) => ({ ...m, [lineIndex]: sc.photo }));
       setScans((s) => {
         const n = { ...s };
         delete n[lineIndex];
@@ -263,8 +325,9 @@ export function StoreExitDialog({
         toast.error(res.error || "Could not finish.");
         return;
       }
-      // Handed to the customer now: offer the photos + message for the shop's WhatsApp group.
-      if (mode === "handover" || mode === "self") {
+      // The goods have left: the photos (barcode scans, group photo, each product's front photo) + message for the
+      // shop's WhatsApp group (owner, 2026-11-22).
+      {
         const given = mode === "handover" ? readyNow : bill.products;
         setShare({
           invoiceNumber: bill.invoiceNumber,
@@ -273,8 +336,15 @@ export function StoreExitDialog({
           products: given.map((p) => (p.quantity > 1 ? `${p.itemName} x${p.quantity}` : p.itemName)),
           at: new Date(),
           by: String(session?.user?.name || "Staff"),
-          how: mode === "handover" ? "Immediate handover" : `Taken by ${takenByName || "the customer"}`,
-          files: given.flatMap((p) => lineFiles[p.lineIndex] || []),
+          how: mode === "handover" ? "Immediate handover" : mode === "self" ? `Taken by ${takenByName || "the customer"}` : "Out for delivery",
+          status: mode === "delivery" ? "Out for delivery" : "Delivered",
+          sellingDate: bill.date || "",
+          amountStatus: amountStatusText(due, approval),
+          files: [
+            ...given.map((p) => scanFiles[p.lineIndex]).filter(Boolean),
+            ...(groupPhoto ? [groupPhoto] : []),
+            ...given.map((p) => (lineFiles[p.lineIndex] || [])[0]).filter(Boolean),
+          ] as File[],
         });
       }
       if (mode === "handover") {
@@ -419,6 +489,19 @@ export function StoreExitDialog({
     </div>
   );
 
+  // Step: one photo of all the products leaving now, together (before the goods are handed over / sent).
+  const groupBlock = (
+    <div className={`space-y-1.5 rounded-xl border p-2.5 ${groupPhoto ? "border-emerald-300 bg-emerald-50/60" : "border-sky-200 bg-sky-50/50"}`}>
+      <p className="text-xs font-black text-slate-800">Group photo * <span className="font-normal text-slate-500">(all the products together)</span></p>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button type="button" size="sm" variant={groupPhoto ? "outline" : "default"} disabled={groupSaving} onClick={() => setGroupCamOpen(true)} className="h-8 text-xs">
+          📷 {groupSaving ? "Saving..." : groupPhoto ? "Retake group photo" : "Take group photo"}
+        </Button>
+        {groupPhoto && <img src={URL.createObjectURL(groupPhoto)} alt="Group photo" className="h-12 w-12 rounded-md border object-cover" />}
+      </div>
+    </div>
+  );
+
   const cameraTitle = photoProduct && shots.length < SIDES.length ? `${SIDES[shots.length]} photo of ${photoProduct.itemName}` : "Photo";
 
   return (
@@ -468,6 +551,28 @@ export function StoreExitDialog({
               {products.length === 0 && <p className="text-sm text-slate-500">This bill has no product to take out.</p>}
             </div>
 
+            {/* Money due: nothing is scanned until the Admin approves */}
+            {dueLocked && (
+              <div className="space-y-1.5 rounded-xl border border-rose-300 bg-rose-50 p-3">
+                <p className="text-sm font-black text-rose-800">₹{Math.round(due).toLocaleString("en-IN")} is still due on this bill</p>
+                {approval?.status === "pending" ? (
+                  <p className="text-xs font-semibold text-amber-800">⏳ Waiting for the Admin to approve (asked by {approval.requestedBy || "you"}). This opens by itself once approved.</p>
+                ) : approval?.status === "rejected" ? (
+                  <p className="text-xs font-semibold text-rose-700">The Admin did not approve{approval.note ? `: ${approval.note}` : ""}. Collect the money, or ask again.</p>
+                ) : (
+                  <p className="text-xs text-rose-700">The goods can leave only after the Admin approves.</p>
+                )}
+                {approval?.status !== "pending" && (
+                  <Button size="sm" disabled={asking} onClick={askAdmin} className="bg-rose-600 text-white hover:bg-rose-700">
+                    {asking ? "Asking..." : approval?.status === "rejected" ? "Ask the Admin again" : "Ask Admin to approve"}
+                  </Button>
+                )}
+              </div>
+            )}
+            {!dueLocked && due > 0 && (
+              <p className="rounded-lg bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-800">✓ ₹{Math.round(due).toLocaleString("en-IN")} due: approved by {approval?.decidedBy || "the Admin"}.</p>
+            )}
+
             {/* Step 1: scan every product first */}
             {pending.length > 0 && (
               <div className="space-y-1.5 rounded-xl border border-sky-200 bg-sky-50/40 p-3">
@@ -475,7 +580,7 @@ export function StoreExitDialog({
                   1. Scan every product&apos;s serial barcode / QR code * <span className="font-semibold text-slate-500">({pending.length - toScan.length} of {pending.length} scanned)</span>
                 </p>
                 <div className="flex flex-wrap items-center gap-2">
-                  <Button size="sm" disabled={toScan.length === 0 || saving} onClick={() => setScannerOpen(true)}>
+                  <Button size="sm" disabled={toScan.length === 0 || saving || dueLocked} onClick={() => setScannerOpen(true)}>
                     📦 {toScan.length === 0 ? "All scanned" : scannedLines.length === 0 ? "Scan products" : "Scan next product"}
                   </Button>
                   {isHandover && scannedLines.length > 0 && toScan.length > 0 && !onlyScanned && (
@@ -537,9 +642,10 @@ export function StoreExitDialog({
                   Billed as Immediate Handover. Scan only the products the customer takes now; the rest can be handed over later.
                   {handedCount > 0 ? ` Already handed over: ${handedCount} of ${totalCount}.` : ""}
                 </p>
+                {readyNow.length > 0 && groupBlock}
                 {readyNow.length > 0 && chargeBlock(true)}
                 {readyNow.length > 0 && paidBy === "us" && addressBlock}
-                <Button className="w-full bg-emerald-600 hover:bg-emerald-700" disabled={readyNow.length === 0 || finishing || chargeMissing || (paidBy === "us" && addrBad)} onClick={finish}>
+                <Button className="w-full bg-emerald-600 hover:bg-emerald-700" disabled={readyNow.length === 0 || finishing || chargeMissing || (paidBy === "us" && addrBad) || !groupPhoto || dueLocked} onClick={finish}>
                   {finishing
                     ? "Saving..."
                     : readyNow.length === 0
@@ -555,6 +661,7 @@ export function StoreExitDialog({
             {!isHandover && (
             <div className="space-y-2 border-t pt-3">
               <p className="text-xs font-black text-slate-800">3. How are the goods leaving? {!allDone && <span className="font-normal text-slate-500">(scan and photograph every product first)</span>}</p>
+              {allDone && groupBlock}
               <div className="grid grid-cols-2 gap-2">
                 <button type="button" disabled={!allDone} onClick={() => setMode("self")} className={`rounded-xl border p-2.5 text-left text-sm font-bold disabled:opacity-40 ${mode === "self" ? "border-[#30539C] bg-blue-50" : "border-slate-200"}`}>
                   🙋 Customer takes it himself
@@ -599,7 +706,7 @@ export function StoreExitDialog({
                 </div>
               )}
 
-              <Button className="w-full" disabled={!allDone || !mode || finishing || (mode === "delivery" && (chargeMissing || addrBad))} onClick={finish}>
+              <Button className="w-full" disabled={!allDone || !mode || finishing || (mode === "delivery" && (chargeMissing || addrBad)) || !groupPhoto || dueLocked} onClick={finish}>
                 {finishing ? "Saving..." : mode === "delivery" ? "Out for delivery & send OTP" : mode === "self" ? "Customer took the goods" : "Finish"}
               </Button>
             </div>
@@ -609,6 +716,7 @@ export function StoreExitDialog({
 
         <BarcodeScanner open={scannerOpen} onClose={() => setScannerOpen(false)} onScan={onScanned} accept={acceptScan} />
         <CameraCapture open={cameraOpen} onClose={() => setCameraOpen(false)} onCapture={onPhoto} title={cameraTitle} />
+        <CameraCapture open={groupCamOpen} onClose={() => setGroupCamOpen(false)} onCapture={(f) => void saveGroupPhoto(f)} title="Group photo: all the products together" />
       </DialogContent>
     </Dialog>
     <DeliveryShareDialog share={share} onClose={() => setShare(null)} />
