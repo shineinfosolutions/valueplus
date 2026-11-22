@@ -10,7 +10,7 @@ import { isMobileProduct } from "@/lib/mobile-product";
 import { needsBrand } from "@/lib/brand-names";
 import { readStock } from "@/lib/repo/stock/shadow-read";
 import { auditKindOf, cleanLocations, locationTotal } from "@/lib/audit-locations";
-import { isScanAudit, isScanPlace, scanKey, scanLocations } from "@/lib/audit-scan";
+import { alikeKey, alikePattern, isScanAudit, isScanPlace, scanKey, scanLocations } from "@/lib/audit-scan";
 import SerialNumber from "@/models/SerialNumber";
 import Invoice from "@/models/Invoice";
 import PurchaseEntry from "@/models/PurchaseEntry";
@@ -19,7 +19,7 @@ import type { AuditReportSummary } from "@/lib/audit-report";
 
 /** "Already counted today by Ansh at 3:40 PM (Display): VIVO Y29" for a code scanned again. */
 function alreadyText(code: string, line: any): string {
-  const sc = (line?.scans || []).find((x: any) => x.code === code) || {};
+  const sc = (line?.scans || []).find((x: any) => alikeKey(x.code) === alikeKey(code)) || {};
   const at = sc.at ? new Date(sc.at).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" }) : "";
   const place = { display: "Display", drawer: "Drawer", godam: "Godam", taramandal: "Taramandal", gida: "GIDA" }[String(sc.place)] || "";
   return `${code} is already counted today${sc.by ? ` by ${sc.by}` : ""}${at ? ` at ${at}` : ""}${place ? ` (${place})` : ""}: ${line?.productName || ""}.`;
@@ -339,17 +339,17 @@ export async function POST(req: Request) {
       if (!isScanPlace(place, audit.kind)) {
         return NextResponse.json({ success: false, error: audit.kind === "mobile" ? "Choose where you are scanning (Display or Drawer)." : "Choose where you are scanning (Display, Godam, Taramandal or GIDA)." }, { status: 400 });
       }
-      const already = audit.items.find((i: any) => (i.scans || []).some((x: any) => x.code === code));
+      const already = audit.items.find((i: any) => (i.scans || []).some((x: any) => alikeKey(x.code) === alikeKey(code)));
       if (already) return NextResponse.json({ success: false, error: alreadyText(code, already), already: true }, { status: 409 });
 
       // Which product: a saved serial number, else a serial written on a purchase bill, else the product picked.
-      const serial: any = await SerialNumber.findOne({ serialNumber: { $regex: new RegExp(`^${code}$`, "i") } }).lean();
+      const serial: any = await SerialNumber.findOne({ serialNumber: { $regex: alikePattern(code) } }).lean();
       let fromPurchase = "";
       if (!serial && !body.productId) {
-        const entry: any = await PurchaseEntry.findOne({ "items.serialNumbers": { $regex: new RegExp(`^${code}$`, "i") } })
+        const entry: any = await PurchaseEntry.findOne({ "items.serialNumbers": { $regex: alikePattern(code) } })
           .select("billNo items.itemId items.serialNumbers")
           .lean();
-        const hit = (entry?.items || []).find((it: any) => (it.serialNumbers || []).some((sn: any) => scanKey(sn) === code));
+        const hit = (entry?.items || []).find((it: any) => (it.serialNumbers || []).some((sn: any) => alikeKey(scanKey(sn)) === alikeKey(code)));
         if (hit?.itemId) fromPurchase = String(hit.itemId);
       }
       if (serial && serial.status === "SOLD") {
@@ -385,7 +385,7 @@ export async function POST(req: Request) {
       );
       if (!pushed.modifiedCount) {
         const fresh: any = await InventoryAudit.findById(body.auditId).select("items.productName items.scans").lean();
-        const who = (fresh?.items || []).find((i: any) => (i.scans || []).some((x: any) => x.code === code));
+        const who = (fresh?.items || []).find((i: any) => (i.scans || []).some((x: any) => alikeKey(x.code) === alikeKey(code)));
         return NextResponse.json({ success: false, error: who ? alreadyText(code, who) : `${code} is already counted today.`, already: true }, { status: 409 });
       }
       return NextResponse.json({ success: true, data: await saveLine(pid), savedNew: !serial });

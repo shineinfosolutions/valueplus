@@ -21,4 +21,10 @@ test("a different serial still does not match", () => {
   assert.deepEqual(checkSerialOnBill("ABC123", []), { billHasSerials: false, matched: false });
 });
 
+test("QR code: a Bajaj sticker serial written with spaces; a link's last part", () => {
+  assert.equal(checkSerialOnBill("U48102I55718178", [{ serialNumber: "U48102 I557 18178" }]).matched, true);
+  assert.equal(checkSerialOnBill("https://example.test/p/U48102I55718178", [{ serialNumber: "U48102I55718178" }]).matched, true);
+  assert.equal(checkSerialOnBill("https://example.test/p/Z99999X1", [{ serialNumber: "U48102I55718178" }]).matched, false);
+});
+
 console.log(`\n${passed} tests passed`);
