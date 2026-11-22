@@ -54,6 +54,7 @@ import { BrandSelect } from "@/components/shared/brand-select";
 import { useSession } from "next-auth/react";
 import { buildAcSets } from "@/lib/ac-pair";
 import { SubCategorySelect } from "@/components/shared/SubCategorySelect";
+import { subCategoriesOf } from "@/lib/sub-category";
 import { AcSetVsp } from "@/components/shared/AcSetVsp";
 
 interface ItemFormData {
@@ -135,6 +136,15 @@ function ItemsPageContent() {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState(queryCategory || "all");
+  // Sub-category filter (owner, 2026-11-22): shown once a product type with sub-categories is chosen.
+  const [subFilter, setSubFilter] = useState("all");
+  const { data: allCats = [] } = useQuery({
+    queryKey: ["categories", "all"],
+    queryFn: async () => {
+      const json = await (await fetch("/api/categories?all=1")).json();
+      return json.success ? json.data : [];
+    },
+  });
   // The search box next to it picks a category or a brand.
   const [brandFilter, setBrandFilter] = useState("all");
   // Value Plus / Ashoka Enterprises — which company's products to list.
@@ -320,7 +330,9 @@ function ItemsPageContent() {
         (item.vpCode && item.vpCode.toLowerCase().includes(search.toLowerCase())) ||
         (item.brand && item.brand.toLowerCase().includes(search.toLowerCase()));
       
-      const matchCategory = categoryFilter === "all" || item.category === categoryFilter;
+      const matchCategory =
+        (categoryFilter === "all" || item.category === categoryFilter) &&
+        (categoryFilter === "all" || subFilter === "all" || (subFilter === "none" ? !item.subCategory : String(item.subCategory || "") === subFilter));
       const matchBrand = brandFilter === "all" || String(item.brand || "").trim().toLowerCase() === brandFilter.toLowerCase();
 
       const showroomQty = Number(item.showroomStock ?? item.currentStock ?? 0);
@@ -350,7 +362,7 @@ function ItemsPageContent() {
 
       return matchSearch && matchCategory && matchBrand && matchLocation && matchStatus && matchEntity;
     });
-  }, [items, search, categoryFilter, brandFilter, stockLocationFilter, statusFilter, entityFilter]);
+  }, [items, search, categoryFilter, subFilter, brandFilter, stockLocationFilter, statusFilter, entityFilter]);
 
   // Names offered by the category / brand search box.
   const categoryNames = useMemo(() => categories.map((c: any) => String(c.name || "").trim()).filter(Boolean), [categories]);
@@ -521,9 +533,15 @@ function ItemsPageContent() {
       });
       const json = await res.json();
       if (!json.success) throw new Error(json.error || "Failed to save item");
-      return json.data;
+      return json.pending ? { pending: true, message: json.message } : json.data;
     },
-    onSuccess: () => {
+    onSuccess: (d: any) => {
+      // A Store Manager's edit is not saved yet: it waits for the Admin's approval.
+      if (d?.pending) {
+        toast.info(d.message || "Sent to the Admin for approval. Nothing changes until the Admin approves it.");
+        setIsFormOpen(false);
+        return;
+      }
       toast.success(editingItem ? "Item and serial numbers updated successfully" : "Item added successfully");
       setIsFormOpen(false);
       queryClient.invalidateQueries({ queryKey: ["items"] });
@@ -952,7 +970,7 @@ function ItemsPageContent() {
                 {brandNames.map((b: string) => <SelectItem key={b} value={b}>{b}</SelectItem>)}
               </SelectContent>
             </Select>
-            <Select value={categoryFilter} onValueChange={(v) => { setCategoryFilter(v); setPage(1); }}>
+            <Select value={categoryFilter} onValueChange={(v) => { setCategoryFilter(v); setSubFilter("all"); setPage(1); }}>
               <SelectTrigger className="w-[calc(50%-0.25rem)] sm:w-52 bg-white">
                 <SelectValue placeholder="All products" />
               </SelectTrigger>
@@ -961,6 +979,18 @@ function ItemsPageContent() {
                 {categoryNames.map((c: string) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
               </SelectContent>
             </Select>
+            {categoryFilter !== "all" && subCategoriesOf(allCats as any[], categoryFilter).length > 0 && (
+              <Select value={subFilter} onValueChange={(v) => { setSubFilter(v); setPage(1); }}>
+                <SelectTrigger className="w-[calc(50%-0.25rem)] sm:w-44 bg-white">
+                  <SelectValue placeholder="Sub-category" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All sub-categories</SelectItem>
+                  {subCategoriesOf(allCats as any[], categoryFilter).map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
+                  <SelectItem value="none">No sub-category yet</SelectItem>
+                </SelectContent>
+              </Select>
+            )}
 
             {/* Status Filter */}
             <Select value={statusFilter} onValueChange={(v) => { setStatusFilter(v); setPage(1); }}>

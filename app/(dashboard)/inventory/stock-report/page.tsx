@@ -12,6 +12,7 @@ import { ExportMenu } from "@/components/shared/ExportMenu";
 import { ProductLedgerModal } from "@/components/ProductLedgerModal";
 import { buildAcSets } from "@/lib/ac-pair";
 import { AcSetVsp } from "@/components/shared/AcSetVsp";
+import { subCategoriesOf } from "@/lib/sub-category";
 
 const PAGE_SIZE = 100;
 type StockView = "all" | "in" | "low" | "out";
@@ -71,12 +72,25 @@ export default function StockReportPage() {
       })
       .sort((a: any, b: any) => String(a.brand || "").localeCompare(String(b.brand || "")) || String(a.name).localeCompare(String(b.name)));
   }, [items, brand, category, subCategory, view, search]);
+  // The product type's sub-categories as set up in Masters (Split AC, Window AC, ...) and any found on products.
+  const { data: allCats = [] } = useQuery({
+    queryKey: ["categories", "all"],
+    queryFn: async () => {
+      const json = await (await fetch("/api/categories?all=1")).json();
+      return json.success ? json.data : [];
+    },
+  });
   const subCategories = useMemo(
     () =>
       category === "all"
         ? []
-        : [...new Set<string>(items.filter((i: any) => String(i.category || "").trim().toLowerCase() === category.toLowerCase()).map((i: any) => String(i.subCategory || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b)),
-    [items, category]
+        : [
+            ...new Set<string>([
+              ...subCategoriesOf(allCats as any[], category),
+              ...items.filter((i: any) => String(i.category || "").trim().toLowerCase() === category.toLowerCase()).map((i: any) => String(i.subCategory || "").trim()).filter(Boolean),
+            ]),
+          ].sort((a, b) => a.localeCompare(b)),
+    [items, category, allCats]
   );
 
   const totals = useMemo(

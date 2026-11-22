@@ -64,7 +64,7 @@ export default function CategoriesPage() {
       return json.data;
     },
     onSuccess: (d: any) => {
-      toast.success(`Done: ${d.split} Split AC, ${d.window} Window AC.`);
+      toast.success(`Done: ${d.split} Split AC, ${d.window} Window AC, ${d.coolers} moved to Air Coolers.`);
       queryClient.invalidateQueries({ queryKey: ["categories"] });
       queryClient.invalidateQueries({ queryKey: ["items"] });
     },
@@ -257,7 +257,7 @@ export default function CategoriesPage() {
                         onClick={() => fillMutation.mutate()}
                         className="rounded-full bg-emerald-600 px-2.5 py-0.5 text-[11px] font-bold text-white hover:bg-emerald-700"
                       >
-                        {fillMutation.isPending ? "Filling..." : `Fill Split / Window on ${acFill.toFill} ACs`}
+                        {fillMutation.isPending ? "Fixing..." : `Fix AC (Split / Window) & cooler categories: ${acFill.toFill} products`}
                       </button>
                     )}
                   </div>
