@@ -715,6 +715,21 @@ function ItemsPageContent() {
     queryClient.invalidateQueries({ queryKey: ["fix-realme"] });
   };
 
+  // One-time (owner, 2026-11-22): phones with the brand "MOBILE & ACCESSORIES" get their real brand.
+  const { data: mobileBrandsLeft = 0 } = useQuery({
+    queryKey: ["fix-mobile-brands"],
+    enabled: isAdminOnly,
+    queryFn: async () => Number((await (await fetch("/api/admin/fix-mobile-brands")).json())?.data?.left) || 0,
+  });
+  const fixMobileBrands = async () => {
+    if (!(await appConfirm(`Set the brand of ${mobileBrandsLeft} phones from their category (OPPO / REALME / VIVO / SAMSUNG) instead of "MOBILE & ACCESSORIES", and put them in "Mobiles & Smart Devices"?`))) return;
+    const json = await (await fetch("/api/admin/fix-mobile-brands", { method: "POST" })).json();
+    if (!json.success) return toast.error(json.error || "Could not fix.");
+    toast.success(`Done: ${Object.entries(json.data?.tally || {}).map(([b, n]) => `${n} ${b}`).join(", ")}`);
+    queryClient.invalidateQueries({ queryKey: ["items"] });
+    queryClient.invalidateQueries({ queryKey: ["fix-mobile-brands"] });
+  };
+
   return (
     <PageShell
       title="Master Stock & Products"
@@ -723,6 +738,11 @@ function ItemsPageContent() {
       actions={
         isSuperAdminOrAdmin ? (
           <div className="flex flex-wrap items-center gap-2">
+            {mobileBrandsLeft > 0 && (
+              <Button size="sm" className="bg-sky-600 text-xs text-white hover:bg-sky-700" onClick={fixMobileBrands}>
+                Fix phone brands ({mobileBrandsLeft})
+              </Button>
+            )}
             {realmeLeft && (
               <Button size="sm" className="bg-amber-600 text-xs text-white hover:bg-amber-700" onClick={fixRealme}>
                 Fix Realme 16x / 16T stock &amp; codes

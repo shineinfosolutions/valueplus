@@ -446,8 +446,10 @@ export default function OrderDispatchHubPage() {
         {/* ─── TO TAKE OUT: scan + photos, then delivery or the customer takes it ─── */}
         {statusFilter === "todo" && (
           <div className="bg-white p-3 rounded-2xl border border-slate-200 shadow-xs">
+            {/* Pending Deliveries (owner, 2026-11-22): the Immediate Handover bills and the scheduled ones, side by side. */}
             <TakeOutList
-              tabs={["todo"]}
+              tabs={["handover", "todo"]}
+              labels={{ handover: "Immediate Handover", todo: "Scheduled Delivery" }}
               onChanged={fetchOrders}
               onSkipScan={["admin", "superadmin", "manager"].includes(viewerRole) ? (b) => handleOpenDispatch(invoices.find((i) => i.invoiceNumber === b.invoiceNumber) || b) : undefined}
             />

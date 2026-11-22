@@ -30,11 +30,14 @@ export function TakeOutList({
   onChanged,
   onSkipScan,
   initialTab,
+  labels,
 }: {
   tabs?: Tab[];
   onChanged?: () => void;
   onSkipScan?: (bill: any) => void;
   initialTab?: Tab;
+  /** Tab names for this screen (Pending Deliveries: "Immediate Handover" / "Scheduled Delivery"). */
+  labels?: Partial<Record<Tab, string>>;
 }) {
   const [tab, setTab] = useState<Tab>(initialTab || tabs[0]);
   const [search, setSearch] = useState("");
@@ -100,7 +103,7 @@ export function TakeOutList({
               onClick={() => setTab(t)}
               className={cn("px-3 h-8 rounded-full border text-xs font-bold", tab === t ? "bg-[#30539C] border-[#30539C] text-white" : "bg-white border-slate-300 text-slate-700 hover:bg-slate-50")}
             >
-              {TAB_LABEL[t]}
+              {labels?.[t] || TAB_LABEL[t]}
             </button>
           ))}
         <Input className="max-w-xs h-8" placeholder="Search bill no, customer or phone" value={search} onChange={(e) => setSearch(e.target.value)} />
@@ -123,6 +126,9 @@ export function TakeOutList({
                 </p>
                 <p className="text-xs text-slate-600">{r.customerName}{r.customerPhone ? ` · ${r.customerPhone}` : ""}{(canView || tab === "handover") && r.salesExecutive ? ` · ${r.salesExecutive}` : ""}</p>
                 <p className="text-[11px] text-slate-500 truncate">{r.products.map((p: any) => `${p.itemName} x${p.quantity}`).join(", ")}</p>
+                {tab === "todo" && r.expectedDeliveryDate && (
+                  <p className="text-[11px] font-bold text-[#30539C]">🚚 Delivery date: {formatDate(r.expectedDeliveryDate)}</p>
+                )}
                 {tab === "done" && r.storeExit && (
                   <p className="text-[11px] font-bold text-emerald-700">
                     {r.storeExit.mode === "handover"
@@ -138,9 +144,9 @@ export function TakeOutList({
               <div className="flex items-center gap-2">
                 {tab !== "done" ? (
                   <>
-                    {tab === "handover" && r.storeExit?.lines?.some((l: any) => l.handedOverAt) ? (
+                    {r.storeExit?.lines?.some((l: any) => l.handedOverAt) ? (
                       <Badge variant="outline" className="text-[10px] border-amber-300 bg-amber-50 text-amber-800">
-                        Part handed over ({r.storeExit.lines.filter((l: any) => l.handedOverAt).length} of {r.products.length})
+                        {tab === "handover" ? "Part handed over" : "Customer took some"} ({r.storeExit.lines.filter((l: any) => l.handedOverAt).length} of {r.products.length})
                       </Badge>
                     ) : (
                       r.storeExit?.lines?.length > 0 && <Badge variant="outline" className="text-[10px]">{r.storeExit.lines.length} of {r.products.length} checked</Badge>

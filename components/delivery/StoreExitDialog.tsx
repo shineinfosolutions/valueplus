@@ -70,7 +70,7 @@ export function StoreExitDialog({
   const [scannerOpen, setScannerOpen] = useState(false);
   const [cameraOpen, setCameraOpen] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [mode, setMode] = useState<"self" | "delivery" | "handover" | "">("");
+  const [mode, setMode] = useState<"self" | "delivery" | "handover" | "selfpart" | "">("");
   const [takenByName, setTakenByName] = useState("");
   const [takenByPhone, setTakenByPhone] = useState("");
   const [driverName, setDriverName] = useState("");
@@ -188,7 +188,7 @@ export function StoreExitDialog({
   const toScan = pending.filter((p) => !scans[p.lineIndex]);
   const scannedLines = pending.filter((p) => scans[p.lineIndex]);
   // Step 2 opens once every product is scanned (or, handing over in parts, when the customer takes only the scanned ones).
-  const photosOpen = scannedLines.length > 0 && (toScan.length === 0 || (isHandover && onlyScanned));
+  const photosOpen = scannedLines.length > 0 && (toScan.length === 0 || onlyScanned);
   const photoProduct = products.find((p) => p.lineIndex === photoLine) || scannedLines[0] || null;
   const readyNow = products.filter((p) => doneLines[p.lineIndex] !== undefined && !handedLines[p.lineIndex]);
   const handedCount = products.filter((p) => handedLines[p.lineIndex]).length;
@@ -299,8 +299,10 @@ export function StoreExitDialog({
     if (photoLine === lineIndex) setShots([]);
   };
 
-  const finish = async () => {
-    if (!bill || !mode) return;
+  // `as`: the way the goods leave when a button finishes directly ("Customer took these now").
+  const finish = async (as?: "selfpart") => {
+    const m = as || mode;
+    if (!bill || !m) return;
     setFinishing(true);
     try {
       const res = await (
@@ -310,14 +312,14 @@ export function StoreExitDialog({
           body: JSON.stringify({
             action: "finish",
             invoiceNumber: bill.invoiceNumber,
-            mode,
+            mode: m,
             takenByName,
             takenByPhone,
             driverName,
             driverPhone,
             vehicleNo,
-            ...(mode === "handover" || mode === "delivery" ? { deliveryPaidBy: paidBy, deliveryCost: paidBy === "us" ? Number(deliveryCost) || 0 : 0 } : {}),
-            ...(addrEditing && (mode === "delivery" || (mode === "handover" && paidBy === "us")) ? { newAddress: { street: addrStreet, city: addrCity, pin: addrPin } } : {}),
+            ...(m === "handover" || m === "delivery" ? { deliveryPaidBy: paidBy, deliveryCost: paidBy === "us" ? Number(deliveryCost) || 0 : 0 } : {}),
+            ...(addrEditing && (m === "delivery" || (m === "handover" && paidBy === "us")) ? { newAddress: { street: addrStreet, city: addrCity, pin: addrPin } } : {}),
           }),
         })
       ).json();
@@ -328,7 +330,7 @@ export function StoreExitDialog({
       // The goods have left: the photos (barcode scans, group photo, each product's front photo) + message for the
       // shop's WhatsApp group (owner, 2026-11-22).
       {
-        const given = mode === "handover" ? readyNow : bill.products;
+        const given = m === "handover" || m === "selfpart" || m === "self" ? readyNow : bill.products.filter((p) => !handedLines[p.lineIndex]);
         setShare({
           invoiceNumber: bill.invoiceNumber,
           customerName: bill.customerName,
@@ -336,8 +338,8 @@ export function StoreExitDialog({
           products: given.map((p) => (p.quantity > 1 ? `${p.itemName} x${p.quantity}` : p.itemName)),
           at: new Date(),
           by: String(session?.user?.name || "Staff"),
-          how: mode === "handover" ? "Immediate handover" : mode === "self" ? `Taken by ${takenByName || "the customer"}` : "Out for delivery",
-          status: mode === "delivery" ? "Out for delivery" : "Delivered",
+          how: m === "handover" ? "Immediate handover" : m === "self" || m === "selfpart" ? `Taken by ${takenByName || "the customer"}` : "Out for delivery",
+          status: m === "delivery" ? "Out for delivery" : "Delivered",
           sellingDate: bill.date || "",
           amountStatus: amountStatusText(due, approval),
           files: [
@@ -347,14 +349,17 @@ export function StoreExitDialog({
           ] as File[],
         });
       }
-      if (mode === "handover") {
+      if (m === "handover") {
         const left = Number(res.data?.remaining) || 0;
         if (left > 0) {
           toast.success(`✅ ${res.data?.handedNow || readyNow.length} product(s) handed over. ${left} still to hand over; the bill stays on the Immediate Handover list.`);
         } else {
           toast.success(`✅ ${bill.invoiceNumber} handed over and marked Delivered.`);
         }
-      } else if (mode === "self") {
+      } else if (m === "selfpart") {
+        const left = Number(res.data?.remaining) || 0;
+        toast.success(left > 0 ? `✅ ${res.data?.handedNow || readyNow.length} product(s) taken by the customer. ${left} still to deliver; the bill stays on Scheduled Delivery.` : `✅ ${bill.invoiceNumber}: every product taken, marked Delivered.`);
+      } else if (m === "self") {
         toast.success("✅ Marked as taken by the customer in person.");
       } else {
         toast.success("🚚 Out for delivery.");
@@ -583,7 +588,7 @@ export function StoreExitDialog({
                   <Button size="sm" disabled={toScan.length === 0 || saving || dueLocked} onClick={() => setScannerOpen(true)}>
                     📦 {toScan.length === 0 ? "All scanned" : scannedLines.length === 0 ? "Scan products" : "Scan next product"}
                   </Button>
-                  {isHandover && scannedLines.length > 0 && toScan.length > 0 && !onlyScanned && (
+                  {scannedLines.length > 0 && toScan.length > 0 && !onlyScanned && (
                     <Button size="sm" variant="outline" onClick={() => setOnlyScanned(true)}>Customer takes only the scanned ones now</Button>
                   )}
                 </div>
@@ -645,7 +650,7 @@ export function StoreExitDialog({
                 {readyNow.length > 0 && groupBlock}
                 {readyNow.length > 0 && chargeBlock(true)}
                 {readyNow.length > 0 && paidBy === "us" && addressBlock}
-                <Button className="w-full bg-emerald-600 hover:bg-emerald-700" disabled={readyNow.length === 0 || finishing || chargeMissing || (paidBy === "us" && addrBad) || !groupPhoto || dueLocked} onClick={finish}>
+                <Button className="w-full bg-emerald-600 hover:bg-emerald-700" disabled={readyNow.length === 0 || finishing || chargeMissing || (paidBy === "us" && addrBad) || !groupPhoto || dueLocked} onClick={() => finish()}>
                   {finishing
                     ? "Saving..."
                     : readyNow.length === 0
@@ -662,6 +667,32 @@ export function StoreExitDialog({
             <div className="space-y-2 border-t pt-3">
               <p className="text-xs font-black text-slate-800">3. How are the goods leaving? {!allDone && <span className="font-normal text-slate-500">(scan and photograph every product first)</span>}</p>
               {allDone && groupBlock}
+              {/* Scheduled delivery: the customer takes some products now, the rest stay to be delivered (owner, 2026-11-22). */}
+              {!allDone && readyNow.length > 0 && (
+                <div className="space-y-2 rounded-xl border border-emerald-300 bg-emerald-50/50 p-2.5">
+                  <p className="text-xs font-black text-emerald-900">
+                    🙋 Customer takes some now: {readyNow.length} now, {totalCount - handedCount - readyNow.length} later
+                  </p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <Label className="text-xs">Name of the person taking it *</Label>
+                      <Input value={takenByName} onChange={(e) => setTakenByName(e.target.value)} />
+                    </div>
+                    <div>
+                      <Label className="text-xs">Mobile number *</Label>
+                      <Input value={takenByPhone} inputMode="numeric" maxLength={10} onChange={(e) => setTakenByPhone(e.target.value.replace(/\D/g, ""))} />
+                    </div>
+                  </div>
+                  {groupBlock}
+                  <Button
+                    className="w-full bg-emerald-600 hover:bg-emerald-700"
+                    disabled={finishing || !groupPhoto || dueLocked || !takenByName.trim() || takenByPhone.replace(/\D/g, "").length !== 10}
+                    onClick={() => finish("selfpart")}
+                  >
+                    {finishing ? "Saving..." : `✅ Customer took these ${readyNow.length} product${readyNow.length === 1 ? "" : "s"}`}
+                  </Button>
+                </div>
+              )}
               <div className="grid grid-cols-2 gap-2">
                 <button type="button" disabled={!allDone} onClick={() => setMode("self")} className={`rounded-xl border p-2.5 text-left text-sm font-bold disabled:opacity-40 ${mode === "self" ? "border-[#30539C] bg-blue-50" : "border-slate-200"}`}>
                   🙋 Customer takes it himself
@@ -706,7 +737,7 @@ export function StoreExitDialog({
                 </div>
               )}
 
-              <Button className="w-full" disabled={!allDone || !mode || finishing || (mode === "delivery" && (chargeMissing || addrBad)) || !groupPhoto || dueLocked} onClick={finish}>
+              <Button className="w-full" disabled={!allDone || !mode || finishing || (mode === "delivery" && (chargeMissing || addrBad)) || !groupPhoto || dueLocked} onClick={() => finish()}>
                 {finishing ? "Saving..." : mode === "delivery" ? "Out for delivery & send OTP" : mode === "self" ? "Customer took the goods" : "Finish"}
               </Button>
             </div>

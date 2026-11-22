@@ -378,6 +378,13 @@ export function InvoiceCreationModal({
       setEstimateIncludesAdvance(false);
       setOriginalEstimateAdvance(0);
       setDoRead(null);
+      // The split payment belongs to that bill only: the next bill starts with a fresh split (owner, 2026-11-22:
+      // the cashier's second split-payment bill showed the first customer's amounts).
+      setIsSplitPayment(false);
+      setSplitRows([
+        { mode: "Cash", amount: "", txnId: "" },
+        { mode: "UPI", amount: "", txnId: "" },
+      ]);
     } else {
       if (isIndividualStaff && currentUserName) {
         setBillingForm((prev) => ({ ...prev, salesExecutive: currentUserName }));
