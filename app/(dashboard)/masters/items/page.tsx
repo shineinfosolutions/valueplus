@@ -730,6 +730,21 @@ function ItemsPageContent() {
     queryClient.invalidateQueries({ queryKey: ["fix-mobile-brands"] });
   };
 
+  // One-time (owner, 2026-11-23): gift items' stock made equal to the paper stock sheet of 22 Nov.
+  const { data: paperFixLeft } = useQuery({
+    queryKey: ["fix-stock-paper"],
+    enabled: isAdminOnly,
+    queryFn: async () => Boolean((await (await fetch("/api/admin/fix-stock-paper")).json())?.data?.left),
+  });
+  const fixStockPaper = async () => {
+    if (!(await appConfirm("Make the gift items' stock equal to the paper sheet of 22 Nov: Kratos power bank −3 (to 6), Hapipola neckband −4 (to 4), Hapipola Wave TWS −1 (to 7), Hapipola Rock 24 speaker −3 (to 5)?"))) return;
+    const json = await (await fetch("/api/admin/fix-stock-paper", { method: "POST" })).json();
+    if (!json.success) return toast.error(json.error || "Could not correct the stock.");
+    toast.success("Done: gift items' stock matches the paper sheet.");
+    queryClient.invalidateQueries({ queryKey: ["items"] });
+    queryClient.invalidateQueries({ queryKey: ["fix-stock-paper"] });
+  };
+
   return (
     <PageShell
       title="Master Stock & Products"
@@ -738,6 +753,11 @@ function ItemsPageContent() {
       actions={
         isSuperAdminOrAdmin ? (
           <div className="flex flex-wrap items-center gap-2">
+            {paperFixLeft && (
+              <Button size="sm" className="bg-violet-600 text-xs text-white hover:bg-violet-700" onClick={fixStockPaper}>
+                Match gift stock to paper (22 Nov)
+              </Button>
+            )}
             {mobileBrandsLeft > 0 && (
               <Button size="sm" className="bg-sky-600 text-xs text-white hover:bg-sky-700" onClick={fixMobileBrands}>
                 Fix phone brands ({mobileBrandsLeft})
