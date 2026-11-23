@@ -15,7 +15,7 @@ import { ProductLedgerModal } from "@/components/ProductLedgerModal";
 import { useLive } from "@/components/providers/RealtimeProvider";
 import { placesOfAudit } from "@/lib/audit-locations";
 import { isSoldLine } from "@/lib/audit-sold";
-import { appConfirm } from "@/components/shared/AppDialogs";
+import { appConfirm, appPrompt } from "@/components/shared/AppDialogs";
 import { auditReportMessage } from "@/lib/audit-report";
 import { scanPlacesFor, isScanAudit, scanLocations, type ScanPlace } from "@/lib/audit-scan";
 import { BarcodeScanner } from "@/components/shared/BarcodeScanner";
@@ -427,6 +427,23 @@ export default function InventoryAuditPage() {
 
   // ── Admin: who can audit ────────────────────────────────────────────────
   const [accessOpen, setAccessOpen] = useState(false);
+  // Admin: delete the whole audit history (owner, 2026-11-23); typed DELETE to confirm.
+  const resetAllAudits = async () => {
+    const json0 = await (await fetch("/api/admin/reset-audits")).json().catch(() => null);
+    const count = Number(json0?.data?.count) || 0;
+    if (count === 0) return toast.info("There is no audit to delete.");
+    const typed = await appPrompt(`This deletes all ${count} stock audits (Mobile, Electronic and older), with their reports and mismatches, for good. It cannot be undone. Saved IMEIs / serial numbers are kept. Type DELETE to confirm.`);
+    if (typed === null) return;
+    if (typed.trim().toUpperCase() !== "DELETE") return toast.error("Not deleted: type DELETE to confirm.");
+    const json = await (await fetch("/api/admin/reset-audits", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ confirm: "DELETE" }) })).json();
+    if (!json.success) return toast.error(json.error || "Could not delete the audits.");
+    toast.success(`${json.data?.deleted || 0} audits deleted. Audits start fresh.`);
+    setOpen(false);
+    setAudit(null);
+    setDetail(null);
+    queryClient.invalidateQueries({ queryKey: ["audits"] });
+    queryClient.invalidateQueries({ queryKey: ["auditPending"] });
+  };
   const { data: people = [], refetch: refetchPeople } = useQuery({
     queryKey: ["auditAccess"],
     queryFn: async () => {
@@ -483,6 +500,11 @@ export default function InventoryAuditPage() {
             {today && today.status !== "In Progress" && (
               <Button variant="outline" onClick={() => openDetail(String(today._id))} className="text-xs font-bold">
                 <ClipboardCheck className="w-3.5 h-3.5 mr-1.5" /> Full product report
+              </Button>
+            )}
+            {isAdmin && (
+              <Button variant="outline" onClick={resetAllAudits} className="text-xs font-bold border-rose-300 text-rose-700">
+                Reset all audits
               </Button>
             )}
             {isAdmin && (
