@@ -610,6 +610,8 @@ const deliveryChallanSpec = flat("delivery_challans", "deliveryChallans", [
   ["autoFromBill", "bool"],
   ["status", "text"],
   ["remarks", "text"],
+  // Taken out of the store: scans, photos, who / when (owner, 2026-11-23; migration 0018).
+  ["storeExit", "json"],
 ]);
 
 /** Lines are only printed, so they stay JSON (plan §4.3). */
