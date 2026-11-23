@@ -745,6 +745,21 @@ function ItemsPageContent() {
     queryClient.invalidateQueries({ queryKey: ["fix-stock-paper"] });
   };
 
+  // One-time (owner, 2026-11-23): undo the 22 Nov Realme stock move and link IMEI …097614 to the 4/128 Endurance Brown.
+  const { data: realme2Left } = useQuery({
+    queryKey: ["fix-realme-2"],
+    enabled: isAdminOnly,
+    queryFn: async () => Boolean((await (await fetch("/api/admin/fix-realme-2")).json())?.data?.left),
+  });
+  const fixRealme2 = async () => {
+    if (!(await appConfirm("Realme correction: stock REALME 16T 6/128 Aurora Green −1 and realme 16x 6/128 Glory White +1 (the shop holds 2 and 1), and IMEI 860723083097614 moved to 16x 4/128 Endurance Brown?"))) return;
+    const json = await (await fetch("/api/admin/fix-realme-2", { method: "POST" })).json();
+    if (!json.success) return toast.error(json.error || "Could not correct.");
+    toast.success(`Done: ${(json.data?.done || []).join("; ")}`);
+    queryClient.invalidateQueries({ queryKey: ["items"] });
+    queryClient.invalidateQueries({ queryKey: ["fix-realme-2"] });
+  };
+
   return (
     <PageShell
       title="Master Stock & Products"
@@ -753,6 +768,11 @@ function ItemsPageContent() {
       actions={
         isSuperAdminOrAdmin ? (
           <div className="flex flex-wrap items-center gap-2">
+            {realme2Left && (
+              <Button size="sm" className="bg-amber-600 text-xs text-white hover:bg-amber-700" onClick={fixRealme2}>
+                Realme correction (23 Nov)
+              </Button>
+            )}
             {paperFixLeft && (
               <Button size="sm" className="bg-violet-600 text-xs text-white hover:bg-violet-700" onClick={fixStockPaper}>
                 Match gift stock to paper (22 Nov)
