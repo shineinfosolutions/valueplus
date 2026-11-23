@@ -592,6 +592,12 @@ export function StoreExitDialog({
                     <Button size="sm" variant="outline" onClick={() => setOnlyScanned(true)}>Customer takes only the scanned ones now</Button>
                   )}
                 </div>
+                {pending.length > 1 && !onlyScanned && (
+                  <p className="text-[11px] text-slate-600">
+                    {isHandover ? "Customer taking only some products now?" : "Customer taking some products now and the rest later (delivery)?"} Scan just those, then press{" "}
+                    <b>Customer takes only the scanned ones now</b>.
+                  </p>
+                )}
               </div>
             )}
 

@@ -17,7 +17,8 @@ const test = async (name: string, fn: () => Promise<void> | void) => {
     const [body, mac] = code.split(".");
     const other = (await makePhotoCode("SVAK2026RI00172", "secret-1")).split(".")[0];
     assert.equal(await readPhotoCode(`${other}.${mac}`, "secret-1"), null);
-    assert.equal(await readPhotoCode(`${body}.x${mac.slice(1)}`, "secret-1"), null);
+    // A changed signature (its first character swapped for a different one) is refused.
+    assert.equal(await readPhotoCode(`${body}.${mac[0] === "A" ? "B" : "A"}${mac.slice(1)}`, "secret-1"), null);
     assert.equal(await readPhotoCode("rubbish", "secret-1"), null);
   });
 

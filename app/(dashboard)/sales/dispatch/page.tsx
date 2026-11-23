@@ -40,7 +40,7 @@ import { openWhatsApp } from "@/lib/whatsapp-open";
 import { DispatchSendDialog } from "@/components/delivery/DispatchSendDialog";
 import type { DispatchInfo } from "@/lib/delivery-messages";
 import { TakeOutList } from "@/components/delivery/TakeOutList";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { StoreExitPhotos } from "@/components/delivery/StoreExitPhotos";
 
 /** A bill financed through Bajaj Finance: its delivery must carry a vehicle number. */
@@ -49,6 +49,19 @@ const isBajajBill = (inv: any) => /bajaj/i.test(String(inv?.financeProvider || "
 export default function OrderDispatchHubPage() {
   const { data: dispatchSession } = useSession();
   const queryClient = useQueryClient();
+  // Pending Deliveries count: Immediate Handover bills + scheduled bills still to take out (the same lists as its tabs).
+  const { data: handoverRows = [] } = useQuery({
+    queryKey: ["store-exit", "count", "handover"],
+    queryFn: async () => ((await (await fetch("/api/delivery/store-exit?list=handover")).json())?.data || []) as any[],
+    refetchInterval: 60000,
+  });
+  const { data: todoRows = [] } = useQuery({
+    queryKey: ["store-exit", "count", "todo"],
+    queryFn: async () => ((await (await fetch("/api/delivery/store-exit?list=todo")).json())?.data || []) as any[],
+    refetchInterval: 60000,
+  });
+  const pendingCount = handoverRows.length + todoRows.length;
+  const pendingSub = `Immediate ${handoverRows.length} · Scheduled ${todoRows.length}`;
   const viewerRole = String((dispatchSession?.user as any)?.role || "").toLowerCase();
   const [invoices, setInvoices] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -408,11 +421,11 @@ export default function OrderDispatchHubPage() {
           </div>
         </div>
 
-        {/* ─── TABS: immediate handover / to take out / out for delivery / delivered ───────── */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        {/* ─── TABS: pending deliveries (immediate handover + scheduled) / out for delivery / delivered ───
+             The Immediate Handover card is gone: those bills are a tab inside Pending Deliveries (owner, 2026-11-23). */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           {[
-            { key: "handover", label: "Immediate Handover", icon: Store, color: "violet", count: null as number | null },
-            { key: "todo", label: "Pending Deliveries", icon: Clock, color: "amber", count: null as number | null },
+            { key: "todo", label: "Pending Deliveries", icon: Clock, color: "amber", count: pendingCount as number | null, sub: pendingSub },
             { key: "out_for_delivery", label: "Out For Delivery", icon: Truck, color: "blue", count: metrics.out },
             { key: "delivered", label: "Delivered", icon: CheckCircle2, color: "emerald", count: metrics.delivered },
           ].map((t) => (
@@ -430,18 +443,13 @@ export default function OrderDispatchHubPage() {
                 <t.icon className="w-3.5 h-3.5" /> {t.label}
               </span>
               {t.count !== null && (
-                <span className={cn("font-mono text-2xl font-black mt-1 block", t.color === "blue" ? "text-blue-600" : "text-emerald-600")}>{t.count}</span>
+                <span className={cn("font-mono text-2xl font-black mt-1 block", t.color === "blue" ? "text-blue-600" : t.color === "amber" ? "text-amber-600" : "text-emerald-600")}>{t.count}</span>
               )}
+              {(t as any).sub && <span className="block text-[10px] font-semibold text-slate-500">{(t as any).sub}</span>}
             </div>
           ))}
         </div>
 
-        {/* ─── IMMEDIATE HANDOVER: scan + photos at the counter, then Delivered ─── */}
-        {statusFilter === "handover" && (
-          <div className="bg-white p-3 rounded-2xl border border-slate-200 shadow-xs">
-            <TakeOutList tabs={["handover"]} onChanged={fetchOrders} />
-          </div>
-        )}
 
         {/* ─── TO TAKE OUT: scan + photos, then delivery or the customer takes it ─── */}
         {statusFilter === "todo" && (
