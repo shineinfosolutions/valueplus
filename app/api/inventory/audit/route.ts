@@ -13,6 +13,7 @@ import { auditKindOf, cleanLocations, locationTotal } from "@/lib/audit-location
 import { alikeKey, alikePattern, isScanAudit, isScanPlace, scanKey, scanLocations } from "@/lib/audit-scan";
 import SerialNumber from "@/models/SerialNumber";
 import { qrParts } from "@/lib/delivery-serial";
+import { imeiOf } from "@/lib/imei";
 import Invoice from "@/models/Invoice";
 import PurchaseEntry from "@/models/PurchaseEntry";
 import { makePhotoCode, photoLinkSecret } from "@/lib/photo-link";
@@ -296,6 +297,18 @@ export async function POST(req: Request) {
       if (!audit) return NextResponse.json({ success: false, error: "Audit not found" }, { status: 404 });
       if (audit.status !== "In Progress") return NextResponse.json({ success: false, error: "This audit is already finalised." }, { status: 409 });
       let code = scanKey(body.code);
+      // Mobile audit (owner, 2026-11-23): only the phone's IMEI counts (scanned or typed, 15 digits with a valid check
+      // digit); every other barcode on the box is refused.
+      if (body.action === "scan" && audit.kind === "mobile") {
+        const im = imeiOf(body.code);
+        if (!im) {
+          return NextResponse.json(
+            { success: false, error: body.manual ? "That is not a valid IMEI (15 digits). Check the number on the box and type it again." : "Scan the IMEI barcode (IMEI1: 86…), or type the IMEI." },
+            { status: 400 }
+          );
+        }
+        code = im;
+      }
       // A QR code made of parts (Bajaj: "I55718178/410701/.../SN48102"): when a part of 8+ characters is inside a saved
       // serial number, the scan stands for that serial (so the same box is never counted twice).
       if (body.action === "scan" && /[\/|;,]/.test(String(body.code || ""))) {
@@ -404,7 +417,7 @@ export async function POST(req: Request) {
       // One atomic push, only while no line of this audit has the code yet.
       const pushed = await InventoryAudit.updateOne(
         { _id: body.auditId, status: "In Progress", "items.scans.code": { $ne: code } },
-        { $push: { "items.$[it].scans": { code, place, at: new Date(), by: actor.name } } },
+        { $push: { "items.$[it].scans": { code, place, at: new Date(), by: actor.name, ...(body.manual ? { manual: true } : {}) } } },
         { arrayFilters: [{ "it.productId": pid }] }
       );
       if (!pushed.modifiedCount) {

@@ -23,3 +23,24 @@ export function imeiProblem(line: { name?: any; qty?: any; imei?: any }, otherLi
 
 /** How the IMEIs are saved on the line: "868372071234567, 868372071234568". */
 export const imeiText = (text: any) => imeisIn(text).join(", ");
+
+/** A real IMEI: 15 digits whose last digit is the Luhn check digit (a typed IMEI with a wrong digit is refused). */
+export function isValidImei(value: any): boolean {
+  const d = String(value || "").replace(/\D/g, "");
+  if (!/^\d{15}$/.test(d)) return false;
+  let sum = 0;
+  for (let i = 0; i < 15; i++) {
+    let n = Number(d[i]);
+    if (i % 2 === 1) {
+      n *= 2;
+      if (n > 9) n -= 9;
+    }
+    sum += n;
+  }
+  return sum % 10 === 0;
+}
+
+/** The IMEI in a scanned / typed text (the first valid one), or "" when there is none (owner, 2026-11-23: the Mobile audit takes only the IMEI). */
+export function imeiOf(text: any): string {
+  return imeisIn(text).find(isValidImei) || "";
+}

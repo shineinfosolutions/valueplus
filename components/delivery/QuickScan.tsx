@@ -5,6 +5,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Button } from "@/components/ui/button";
 import { BarcodeScanner } from "@/components/shared/BarcodeScanner";
 import { StoreExitDialog, type StoreExitBill } from "@/components/delivery/StoreExitDialog";
+import { ChallanTakeOutDialog, type ChallanForTakeOut } from "@/components/delivery/ChallanTakeOutDialog";
 import { formatDate } from "@/lib/utils";
 
 /** The roles that may scan goods out of the store (the same list as app/api/delivery/store-exit). */
@@ -25,6 +26,8 @@ export function QuickScan({ open, onClose }: { open: boolean; onClose: () => voi
   const [scanned, setScanned] = useState<{ code: string; photo: File } | null>(null);
   const [bill, setBill] = useState<Hit | null>(null);
   const [notice, setNotice] = useState("");
+  // A delivery challan (not from a bill) carrying the scanned serial (owner, 2026-11-23).
+  const [challan, setChallan] = useState<ChallanForTakeOut | null>(null);
   // The scanner calls onClose right after onScan; this tells that close apart from the user cancelling the camera.
   const justScanned = useRef(false);
 
@@ -43,6 +46,7 @@ export function QuickScan({ open, onClose }: { open: boolean; onClose: () => voi
     setHits(null);
     setBill(null);
     setNotice("");
+    setChallan(null);
     onClose();
   };
 
@@ -64,6 +68,12 @@ export function QuickScan({ open, onClose }: { open: boolean; onClose: () => voi
       }
       if (list.length > 1) {
         setHits(list);
+        return;
+      }
+      // No open bill: a delivery challan still to take out that carries this serial.
+      const ch = await (await fetch(`/api/delivery-challans/take-out?serial=${encodeURIComponent(code)}`)).json().catch(() => null);
+      if (ch?.success && Array.isArray(ch.data) && ch.data.length > 0) {
+        setChallan(ch.data[0]);
         return;
       }
       const done = res.alreadyDone;
@@ -96,7 +106,7 @@ export function QuickScan({ open, onClose }: { open: boolean; onClose: () => voi
       />
 
       {/* Looking up, nothing found, or several bills to choose from */}
-      <Dialog open={open && !bill && (looking || !!notice || !!hits)} onOpenChange={(o) => { if (!o) closeAll(); }}>
+      <Dialog open={open && !bill && !challan && (looking || !!notice || !!hits)} onOpenChange={(o) => { if (!o) closeAll(); }}>
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>{hits ? "Choose the bill" : "Scan"}</DialogTitle>
@@ -130,6 +140,7 @@ export function QuickScan({ open, onClose }: { open: boolean; onClose: () => voi
         </DialogContent>
       </Dialog>
 
+      <ChallanTakeOutDialog challan={open ? challan : null} initialScan={scanned} onClose={closeAll} />
       <StoreExitDialog
         bill={open ? bill : null}
         initialScan={initialScan}

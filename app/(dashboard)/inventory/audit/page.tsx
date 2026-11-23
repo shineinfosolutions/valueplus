@@ -16,6 +16,7 @@ import { useLive } from "@/components/providers/RealtimeProvider";
 import { placesOfAudit } from "@/lib/audit-locations";
 import { isSoldLine } from "@/lib/audit-sold";
 import { appConfirm, appPrompt } from "@/components/shared/AppDialogs";
+import { imeiOf, isValidImei } from "@/lib/imei";
 import { auditReportMessage } from "@/lib/audit-report";
 import { scanPlacesFor, isScanAudit, scanLocations, type ScanPlace } from "@/lib/audit-scan";
 import { BarcodeScanner } from "@/components/shared/BarcodeScanner";
@@ -122,6 +123,8 @@ export default function InventoryAuditPage() {
   const lastRefused = useRef("");
   // An unknown code waiting for "which product is this?".
   const [pickFor, setPickFor] = useState<string | null>(null);
+  // The code waiting for "which product" was typed by hand (kept on the scan as "typed").
+  const pickManual = useRef(false);
   const [pickSearch, setPickSearch] = useState("");
   const [codesOf, setCodesOf] = useState<string | null>(null);
 
@@ -132,16 +135,17 @@ export default function InventoryAuditPage() {
         : cur
     );
 
-  const sendScan = async (code: string, productId?: string) => {
+  const sendScan = async (code: string, productId?: string, manual = false) => {
     try {
       const json = await (
         await fetch("/api/inventory/audit", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "scan", auditId: audit._id, code, place: scanPlace, ...(productId ? { productId } : {}) }),
+          body: JSON.stringify({ action: "scan", auditId: audit._id, code, place: scanPlace, ...(productId ? { productId } : {}), ...(manual ? { manual: true } : {}) }),
         })
       ).json();
       if (json.needsProduct) {
+        pickManual.current = manual;
         setPickFor(json.code || code);
         setPickSearch("");
         return;
@@ -166,6 +170,20 @@ export default function InventoryAuditPage() {
     } catch {
       toast.error("Could not save the scan. Check the connection.");
     }
+  };
+
+  // The camera cannot read the IMEI (owner, 2026-11-23): type it; it is checked (15 digits, check digit) and saved, so
+  // the next scan of that box finds the phone by itself.
+  const typeImei = async () => {
+    setScannerOpen(false);
+    const typed = await appPrompt("Type the IMEI from the box (15 digits, IMEI1):");
+    if (typed === null) return;
+    const im = typed.replace(/\D/g, "");
+    if (!isValidImei(im)) {
+      toast.error("That is not a valid IMEI. Check the 15 digits on the box and type it again.");
+      return;
+    }
+    await sendScan(im, undefined, true);
   };
 
   const removeScan = async (productId: string, code: string) => {
@@ -427,23 +445,6 @@ export default function InventoryAuditPage() {
 
   // ── Admin: who can audit ────────────────────────────────────────────────
   const [accessOpen, setAccessOpen] = useState(false);
-  // Admin: delete the whole audit history (owner, 2026-11-23); typed DELETE to confirm.
-  const resetAllAudits = async () => {
-    const json0 = await (await fetch("/api/admin/reset-audits")).json().catch(() => null);
-    const count = Number(json0?.data?.count) || 0;
-    if (count === 0) return toast.info("There is no audit to delete.");
-    const typed = await appPrompt(`This deletes all ${count} stock audits (Mobile, Electronic and older), with their reports and mismatches, for good. It cannot be undone. Saved IMEIs / serial numbers are kept. Type DELETE to confirm.`);
-    if (typed === null) return;
-    if (typed.trim().toUpperCase() !== "DELETE") return toast.error("Not deleted: type DELETE to confirm.");
-    const json = await (await fetch("/api/admin/reset-audits", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ confirm: "DELETE" }) })).json();
-    if (!json.success) return toast.error(json.error || "Could not delete the audits.");
-    toast.success(`${json.data?.deleted || 0} audits deleted. Audits start fresh.`);
-    setOpen(false);
-    setAudit(null);
-    setDetail(null);
-    queryClient.invalidateQueries({ queryKey: ["audits"] });
-    queryClient.invalidateQueries({ queryKey: ["auditPending"] });
-  };
   const { data: people = [], refetch: refetchPeople } = useQuery({
     queryKey: ["auditAccess"],
     queryFn: async () => {
@@ -500,11 +501,6 @@ export default function InventoryAuditPage() {
             {today && today.status !== "In Progress" && (
               <Button variant="outline" onClick={() => openDetail(String(today._id))} className="text-xs font-bold">
                 <ClipboardCheck className="w-3.5 h-3.5 mr-1.5" /> Full product report
-              </Button>
-            )}
-            {isAdmin && (
-              <Button variant="outline" onClick={resetAllAudits} className="text-xs font-bold border-rose-300 text-rose-700">
-                Reset all audits
               </Button>
             )}
             {isAdmin && (
@@ -680,6 +676,11 @@ export default function InventoryAuditPage() {
                     <Button size="sm" disabled={audit.status !== "In Progress"} onClick={() => setScannerOpen(true)} className="h-8 bg-sky-600 text-xs font-bold text-white hover:bg-sky-700">
                       📦 Scan
                     </Button>
+                    {audit.kind === "mobile" && (
+                      <Button size="sm" variant="outline" disabled={audit.status !== "In Progress"} onClick={typeImei} className="h-8 text-xs font-bold">
+                        ⌨️ Type IMEI
+                      </Button>
+                    )}
                   </div>
                   {lastScan && <p className={`text-[11px] font-bold ${lastScan.ok ? "text-emerald-700" : "text-rose-700"}`}>{lastScan.text}</p>}
                   <p className="text-[11px] text-slate-500">
@@ -758,7 +759,7 @@ export default function InventoryAuditPage() {
                                 <div className="mt-1 flex flex-wrap gap-1">
                                   {(i.scans || []).map((sc: any) => (
                                     <span key={sc.code} className="inline-flex items-center gap-1 rounded border border-sky-200 bg-white px-1.5 py-0.5 font-mono text-[10px]">
-                                      {sc.code} · {places.find((l) => l.key === sc.place)?.label || sc.place}
+                                      {sc.manual ? "⌨️ " : "📦 "}{sc.code} · {places.find((l) => l.key === sc.place)?.label || sc.place}{sc.by ? ` · ${sc.by}` : ""}
                                       {audit.status === "In Progress" && (
                                         <button type="button" title="Remove this scan" onClick={() => removeScan(i.productId, sc.code)} className="font-bold text-rose-600">×</button>
                                       )}
@@ -820,10 +821,20 @@ export default function InventoryAuditPage() {
                 open={scannerOpen}
                 onClose={() => setScannerOpen(false)}
                 onScan={(code) => { setScannerOpen(false); void sendScan(code); }}
-                title="Scan a piece's serial number / IMEI"
+                title={audit.kind === "mobile" ? "Scan the phone's IMEI barcode" : "Scan a piece's serial number / IMEI"}
+                onTypeInstead={audit.kind === "mobile" ? typeImei : undefined}
                 // The box's company barcode (EAN / UPC, only digits, 8 or 12-14 long) is the same on every piece of a model,
                 // so it cannot count pieces: it is skipped and the scanner keeps looking for the serial number / IMEI.
-                accept={(code) => (/^(\d{8}|\d{12,14})$/.test(code.trim()) ? `${code} is the company barcode of the box. Scan the serial number (S/N) or IMEI sticker.` : true)}
+                // Mobile audit: only the IMEI is taken; every other barcode on the box is skipped.
+                accept={(code) =>
+                  audit.kind === "mobile"
+                    ? imeiOf(code)
+                      ? true
+                      : "That is not the IMEI. Scan the IMEI barcode (IMEI1: 86…), or type the IMEI."
+                    : /^(\d{8}|\d{12,14})$/.test(code.trim())
+                    ? `${code} is the company barcode of the box. Scan the serial number (S/N) or IMEI sticker.`
+                    : true
+                }
               />
               <Dialog open={!!pickFor} onOpenChange={(o) => !o && setPickFor(null)}>
                 <DialogContent className="max-w-md">
@@ -846,7 +857,7 @@ export default function InventoryAuditPage() {
                           onClick={() => {
                             const code = pickFor;
                             setPickFor(null);
-                            if (code) void sendScan(code, i.productId);
+                            if (code) void sendScan(code, i.productId, pickManual.current);
                           }}
                           className="block w-full px-3 py-2 text-left text-xs hover:bg-sky-50"
                         >

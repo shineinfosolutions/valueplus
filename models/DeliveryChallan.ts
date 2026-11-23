@@ -61,6 +61,8 @@ export interface IDeliveryChallan extends Document {
   deliveryProofKeys?: string[];
   /** True for the challan the system makes by itself when a bill has a delivery / vehicle (shown under Pending Delivery). */
   autoFromBill?: boolean;
+  /** Taken out of the store (owner, 2026-11-23): the serial scans, photos, group photo, who and when. */
+  storeExit?: any;
   status: "dispatched" | "in-transit" | "delivered" | "returned" | "received";
   remarks?: string;
 }
@@ -129,6 +131,7 @@ const DeliveryChallanSchema = new Schema<IDeliveryChallan>(
     deliveryProofKey: { type: String, default: "" },
     deliveryProofKeys: { type: [String], default: [] },
     autoFromBill: { type: Boolean, default: false },
+    storeExit: { type: Schema.Types.Mixed, default: undefined },
     status: {
       type: String,
       enum: ["dispatched", "in-transit", "delivered", "returned", "received"],

@@ -5,6 +5,7 @@
  */
 
 import { DeliveryPhotos } from "@/components/shared/DeliveryPhotos";
+import { ChallanTakeOutDialog, type ChallanForTakeOut } from "@/components/delivery/ChallanTakeOutDialog";
 import { appConfirm, appPrompt } from "@/components/shared/AppDialogs";
 import { useSession } from "next-auth/react";
 import { PageShell } from "@/components/shared/page-shell";
@@ -534,6 +535,14 @@ export default function DeliveryChallanPage() {
     return "pending";
   };
 
+  // Take-out of a challan (owner, 2026-11-23).
+  const [takeOut, setTakeOut] = useState<ChallanForTakeOut | null>(null);
+  const openTakeOut = async (c: ChallanItem) => {
+    const json = await (await fetch(`/api/delivery-challans/take-out?challanNo=${encodeURIComponent(c.challanNo)}`)).json();
+    if (!json.success) return toast.error(json.error || "Could not open the challan.");
+    setTakeOut(json.data);
+  };
+
   const isBillChallan = (c: ChallanItem) =>
     c.autoFromBill === true ||
     (c.type === "Outward Delivery" && !!c.invoiceNumber && ["Home Delivery Dispatch / Godown Delivery", "Tax Invoice Dispatch"].includes(String(c.reason || "")));
@@ -857,6 +866,20 @@ export default function DeliveryChallanPage() {
                         <Button variant="outline" size="sm" onClick={() => openPrintSheet(c)} className="h-7 px-2 text-[11px] font-semibold border-[#3F63AD]/40 text-[#3F63AD] hover:bg-[#3F63AD] hover:text-white">
                           <Printer className="w-3 h-3 mr-1" /> Sheet
                         </Button>
+                        {/* Take the challan's goods out of the store (owner, 2026-11-23): scan, photos, driver. A bill's
+                            challan goes out through its bill (Out for Delivery). */}
+                        {c.status === "dispatched" && !(c as any).storeExit?.completedAt && (
+                          isBillChallan(c) ? (
+                            <a href="/sales/dispatch" className="mt-1 block text-[10px] font-bold text-[#30539C] underline">Take out from the bill</a>
+                          ) : (
+                            <Button size="sm" onClick={() => openTakeOut(c)} className="mt-1 h-7 px-2 text-[11px] font-bold bg-emerald-600 text-white hover:bg-emerald-700">
+                              🚚 Take out
+                            </Button>
+                          )
+                        )}
+                        {(c as any).storeExit?.completedAt && (
+                          <span className="mt-1 block text-[10px] font-bold text-emerald-700">✓ Taken out by {(c as any).storeExit.completedBy}</span>
+                        )}
                       </td>
                     </tr>
                   );
@@ -867,6 +890,7 @@ export default function DeliveryChallanPage() {
         </div>
       </div>
 
+      <ChallanTakeOutDialog challan={takeOut} onClose={() => setTakeOut(null)} onDone={() => fetchChallans()} />
       <Dialog open={isFormOpen} onOpenChange={setIsFormOpen}>
         <DialogContent className="max-w-4xl max-h-[94vh] overflow-y-auto p-0 rounded-2xl shadow-2xl border border-slate-200">
           <div className="bg-gradient-to-r from-[#1B2537] via-[#2C3E5A] to-[#1B2537] text-white p-6 pr-14 rounded-t-2xl flex flex-wrap items-center justify-between gap-3">

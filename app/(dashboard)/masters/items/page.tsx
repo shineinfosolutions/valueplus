@@ -760,6 +760,20 @@ function ItemsPageContent() {
     queryClient.invalidateQueries({ queryKey: ["fix-realme-2"] });
   };
 
+  // One-time (owner, 2026-11-23): swap the HWM70-306 serial numbers between SVAK2026RI00100 and SVAK2026RI00187.
+  const { data: hwmLeft } = useQuery({
+    queryKey: ["fix-hwm70-swap"],
+    enabled: isAdminOnly,
+    queryFn: async () => Boolean((await (await fetch("/api/admin/fix-hwm70-swap")).json())?.data?.left),
+  });
+  const swapHwm = async () => {
+    if (!(await appConfirm("Swap the Haier HWM70-306 serial numbers: SVAK2026RI00100 (Sanjay Singh) gets CB0MUV01K01PLS37AC5V and SVAK2026RI00187 (Vinod Nishad) gets CB0MUV01K01PLSA7ZXMW (bills, serial records, delivery challan)?"))) return;
+    const json = await (await fetch("/api/admin/fix-hwm70-swap", { method: "POST" })).json();
+    if (!json.success) return toast.error(json.error || "Could not swap.");
+    toast.success(`Done: ${json.data?.done || "swapped"}`);
+    queryClient.invalidateQueries({ queryKey: ["fix-hwm70-swap"] });
+  };
+
   return (
     <PageShell
       title="Master Stock & Products"
@@ -768,6 +782,11 @@ function ItemsPageContent() {
       actions={
         isSuperAdminOrAdmin ? (
           <div className="flex flex-wrap items-center gap-2">
+            {hwmLeft && (
+              <Button size="sm" className="bg-teal-600 text-xs text-white hover:bg-teal-700" onClick={swapHwm}>
+                Swap HWM70-306 serials (bills 100 / 187)
+              </Button>
+            )}
             {realme2Left && (
               <Button size="sm" className="bg-amber-600 text-xs text-white hover:bg-amber-700" onClick={fixRealme2}>
                 Realme correction (23 Nov)

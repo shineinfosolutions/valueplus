@@ -29,6 +29,7 @@ export function BarcodeScanner({
   onScan,
   title = "Scan the serial number barcode",
   accept,
+  onTypeInstead,
 }: {
   open: boolean;
   onClose: () => void;
@@ -41,6 +42,8 @@ export function BarcodeScanner({
    * the first one accepted is taken.
    */
   accept?: (code: string) => true | string;
+  /** When the camera cannot read the code: a "Type it instead" button (owner, 2026-11-23: the Mobile audit's IMEI). */
+  onTypeInstead?: () => void;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [error, setError] = useState("");
@@ -326,6 +329,11 @@ export function BarcodeScanner({
           </p>
         )}
         <DialogFooter>
+          {onTypeInstead && (
+            <Button variant={unclear ? "default" : "outline"} onClick={onTypeInstead}>
+              ⌨️ {unclear ? "Not reading? Type it" : "Type it instead"}
+            </Button>
+          )}
           <Button variant="outline" onClick={onClose}>Cancel</Button>
         </DialogFooter>
       </DialogContent>

@@ -1,6 +1,6 @@
 // A mobile's IMEI on its bill line (lib/imei.ts).
 import assert from "node:assert/strict";
-import { imeiProblem, imeiText, imeisIn } from "@/lib/imei";
+import { imeiOf, imeiProblem, imeiText, imeisIn, isValidImei } from "@/lib/imei";
 
 let passed = 0;
 const test = (name: string, fn: () => void) => {
@@ -21,6 +21,15 @@ test("one IMEI per phone, none twice on the bill", () => {
   assert.match(imeiProblem({ name: "VIVO Y29", qty: 2, imei: "868372071234567" }), /needs 2 IMEI/);
   assert.equal(imeiProblem({ name: "VIVO Y29", qty: 1, imei: "868372071234567" }), "");
   assert.match(imeiProblem({ name: "VIVO Y29", qty: 1, imei: "868372071234567" }, ["868372071234567"]), /twice/);
+});
+
+test("IMEI check digit; the IMEI in a scanned text", () => {
+  assert.equal(isValidImei("868085085041913"), true);
+  assert.equal(isValidImei("868085085041914"), false);
+  assert.equal(isValidImei("86808508504191"), false);
+  assert.equal(imeiOf("IMEI1: 868085085041913"), "868085085041913");
+  assert.equal(imeiOf("https://www.realme.com/in/legal/e-waste-management"), "");
+  assert.equal(imeiOf("3L365N00NUX00000"), "");
 });
 
 console.log(`\n${passed} tests passed`);
