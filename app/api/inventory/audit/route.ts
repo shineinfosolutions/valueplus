@@ -432,11 +432,15 @@ export async function POST(req: Request) {
     // A scan counted under the wrong model (owner, 2026-11-25: an IMEI saved as Aurora Green in an earlier audit was
     // really the Starlight Red phone): the scan moves to the right product's line and the saved serial number is put
     // under that product, so the next audit and billing pick the right model. Not for a phone already sold.
+    // Also on a finished audit (owner, 2026-11-26: corrected once, right from then on): both lines are counted again and
+    // the audit's totals and status (Completed / Discrepancy Found) follow.
     if (body.action === "move") {
       if (!mongoose.isValidObjectId(body.auditId)) return NextResponse.json({ success: false, error: "Bad audit id" }, { status: 400 });
-      const audit: any = await InventoryAudit.findById(body.auditId).select("status kind items.productId items.productName items.scans items.locations items.expectedStock").lean();
+      const audit: any = await InventoryAudit.findById(body.auditId).select("status kind auditDate items.productId items.productName items.scans items.locations items.expectedStock").lean();
       if (!audit) return NextResponse.json({ success: false, error: "Audit not found" }, { status: 404 });
-      if (audit.status !== "In Progress") return NextResponse.json({ success: false, error: "This audit is already finalised." }, { status: 409 });
+      if (!isScanAudit(audit.kind)) return NextResponse.json({ success: false, error: "Only a scanned audit's model can be changed." }, { status: 400 });
+      const running = audit.status === "In Progress";
+      const same = { _id: body.auditId, status: audit.status };
       const code = String(body.code || "").trim();
       const fromPid = String(body.fromProductId || "");
       const toPid = String(body.toProductId || "");
@@ -452,14 +456,14 @@ export async function POST(req: Request) {
         return NextResponse.json({ success: false, error: `${code} was sold${serial.invoiceNumber ? ` on bill ${serial.invoiceNumber}` : ""}; its model cannot be changed here.` }, { status: 409 });
       }
       const pulled = await InventoryAudit.updateOne(
-        { _id: body.auditId, status: "In Progress" },
+        same,
         { $pull: { "items.$[it].scans": { code } } },
         { arrayFilters: [{ "it.productId": fromPid }] }
       );
       if (!pulled.modifiedCount) return NextResponse.json({ success: false, error: "That scan is not on this product." }, { status: 404 });
       const { _id: _ignore, ...kept } = scan;
       await InventoryAudit.updateOne(
-        { _id: body.auditId, status: "In Progress" },
+        same,
         { $push: { "items.$[it].scans": { ...kept, movedBy: actor.name, movedAt: new Date(), movedFrom: from.productName } } },
         { arrayFilters: [{ "it.productId": toPid }] }
       );
@@ -474,11 +478,22 @@ export async function POST(req: Request) {
         const phys = locationTotal(loc);
         const difference = phys - (Number(line.expectedStock) || 0);
         await InventoryAudit.updateOne(
-          { _id: body.auditId, status: "In Progress" },
+          same,
           { $set: { "items.$[it].locations": loc, "items.$[it].physicalStock": phys, "items.$[it].difference": difference, "items.$[it].counted": true, "items.$[it].countedBy": actor.name, "items.$[it].countedAt": now } },
           { arrayFilters: [{ "it.productId": pid }] }
         );
+        if (!running) {
+          const it = fresh.items.find((x: any) => String(x.productId) === pid);
+          if (it) Object.assign(it, { physicalStock: phys, difference });
+        }
         lines.push({ productId: pid, productName: line.productName, expectedStock: Number(line.expectedStock) || 0, scans: line.scans || [], locations: loc, physicalStock: phys, difference });
+      }
+      // A finished audit: its totals and status again from every line.
+      if (!running && fresh) {
+        const expected = fresh.items.reduce((t: number, i: any) => t + (Number(i.expectedStock) || 0), 0);
+        const physical = fresh.items.reduce((t: number, i: any) => t + (Number(i.physicalStock) || 0), 0);
+        const mismatch = fresh.items.some((i: any) => (Number(i.difference) || 0) !== 0);
+        await InventoryAudit.updateOne(same, { $set: { totalExpected: expected, totalPhysical: physical, totalDiscrepancy: physical - expected, status: mismatch ? "Discrepancy Found" : "Completed" } });
       }
       // The saved serial number now belongs to the right product.
       const item: any = await Item.findById(toPid).select("name vpCode code").lean();

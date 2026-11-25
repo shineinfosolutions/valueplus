@@ -118,7 +118,8 @@ export default function InventoryAuditPage() {
   const [scannerOpen, setScannerOpen] = useState(false);
   const [lastScan, setLastScan] = useState<{ ok: boolean; text: string; move?: { code: string; fromPid: string } } | null>(null);
   // A scan counted under the wrong model, being moved to the right product (owner, 2026-11-25).
-  const [moveOf, setMoveOf] = useState<{ code: string; fromPid: string } | null>(null);
+  // Also on a finished audit's report (owner, 2026-11-26).
+  const [moveOf, setMoveOf] = useState<{ code: string; fromPid: string; auditId: string; items: any[] } | null>(null);
   const [moveSearch, setMoveSearch] = useState("");
   // "Scan continuously": the camera opens again after every scan (counted or not) until switched off.
   const [continuous, setContinuous] = useState(true);
@@ -202,26 +203,28 @@ export default function InventoryAuditPage() {
     toast.success(`Scan ${code} removed.`);
   };
 
-  const openMove = (code: string, fromPid: string) => {
+  const openMove = (code: string, fromPid: string, of: any = audit) => {
     setScannerOpen(false);
     setMoveSearch("");
-    setMoveOf({ code, fromPid });
+    setMoveOf({ code, fromPid, auditId: String(of?._id || ""), items: of?.items || [] });
   };
 
   const moveScan = async (toPid: string) => {
     if (!moveOf) return;
-    const from = audit.items.find((i: any) => i.productId === moveOf.fromPid);
-    const to = audit.items.find((i: any) => i.productId === toPid);
+    const from = moveOf.items.find((i: any) => i.productId === moveOf.fromPid);
+    const to = moveOf.items.find((i: any) => i.productId === toPid);
     if (!(await appConfirm(`Move ${moveOf.code} from "${from?.productName || ""}" to "${to?.productName || ""}"? The IMEI / serial is saved under the new model.`))) return;
     const json = await (
       await fetch("/api/inventory/audit", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "move", auditId: audit._id, code: moveOf.code, fromProductId: moveOf.fromPid, toProductId: toPid }),
+        body: JSON.stringify({ action: "move", auditId: moveOf.auditId, code: moveOf.code, fromProductId: moveOf.fromPid, toProductId: toPid }),
       })
     ).json();
     if (!json.success) return toast.error(json.error || "Could not change the model.");
-    for (const d of json.data || []) applyLine(d);
+    if (audit?._id && String(audit._id) === moveOf.auditId) for (const d of json.data || []) applyLine(d);
+    if (detail?._id && String(detail._id) === moveOf.auditId) void openDetail(moveOf.auditId);
+    queryClient.invalidateQueries({ queryKey: ["auditPending"] });
     toast.success(`✓ ${moveOf.code} is now counted under ${to?.productName || "the new model"}.`);
     setLastScan(null);
     setMoveOf(null);
@@ -415,6 +418,8 @@ export default function InventoryAuditPage() {
 
   // ── Past audit details ──────────────────────────────────────────────────
   const [detail, setDetail] = useState<any | null>(null);
+  // A finished audit's product whose scanned codes are open (to change a scan's model).
+  const [detailCodesOf, setDetailCodesOf] = useState<string | null>(null);
   // Click a product (while counting, or in a finished audit) to see its whole history.
   const [historyOf, setHistoryOf] = useState<{ id: string; vpCode?: string; name: string } | null>(null);
   // The audit report for the shop's WhatsApp group (owner, 2026-11-21): the summary + the report link, sent from WhatsApp.
@@ -788,6 +793,11 @@ export default function InventoryAuditPage() {
                                   {(i.scans || []).length} scanned
                                 </button>
                               )}
+                              {scanMode && audit.status === "In Progress" && (i.scans || []).length > (Number(i.expectedStock) || 0) && codesOf !== i.productId && (
+                                <button type="button" onClick={() => setCodesOf(i.productId)} className="ml-1 rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
+                                  🔁 Wrong model?
+                                </button>
+                              )}
                               {scanMode && codesOf === i.productId && (
                                 <div className="mt-1 flex flex-wrap gap-1">
                                   {(i.scans || []).map((sc: any) => (
@@ -872,32 +882,6 @@ export default function InventoryAuditPage() {
                     : true
                 }
               />
-              <Dialog open={!!moveOf} onOpenChange={(o) => !o && setMoveOf(null)}>
-                <DialogContent className="max-w-md">
-                  <DialogHeader>
-                    <DialogTitle className="text-sm font-bold">Which model is {moveOf?.code}?</DialogTitle>
-                  </DialogHeader>
-                  <p className="text-[11px] text-slate-500">
-                    Now counted under: <b>{audit.items.find((i: any) => i.productId === moveOf?.fromPid)?.productName || ""}</b>. Check the box and pick the right product: the scan moves there and the code is saved under it.
-                  </p>
-                  <Input autoFocus value={moveSearch} onChange={(e) => setMoveSearch(e.target.value)} placeholder="Search product, VP code or brand..." className="h-8 text-xs" />
-                  <div className="max-h-72 overflow-y-auto divide-y rounded-lg border">
-                    {audit.items
-                      .filter((i: any) => {
-                        if (i.productId === moveOf?.fromPid) return false;
-                        const q = moveSearch.trim().toLowerCase();
-                        return !q || `${i.productName} ${i.vpCode} ${i.brand || ""} ${i.category || ""}`.toLowerCase().includes(q);
-                      })
-                      .slice(0, 40)
-                      .map((i: any) => (
-                        <button key={i.productId} type="button" onClick={() => void moveScan(i.productId)} className="block w-full px-3 py-2 text-left text-xs hover:bg-amber-50">
-                          <span className="font-bold text-slate-800">{i.productName}</span>
-                          <span className="block text-[10px] text-slate-500">{i.brand || ""} · VP {i.vpCode} · system {i.expectedStock} · scanned {(i.scans || []).length}</span>
-                        </button>
-                      ))}
-                  </div>
-                </DialogContent>
-              </Dialog>
               <Dialog open={!!pickFor} onOpenChange={(o) => !o && setPickFor(null)}>
                 <DialogContent className="max-w-md">
                   <DialogHeader>
@@ -1018,6 +1002,23 @@ export default function InventoryAuditPage() {
                                 {i.productName}
                               </button>{" "}
                               <span className="font-mono text-[10px] text-blue-600">{i.vpCode}</span>
+                              {isScanAudit(detail.kind) && (i.scans || []).length > 0 && (
+                                <button type="button" onClick={() => setDetailCodesOf(detailCodesOf === i.productId ? null : i.productId)} className={`ml-1 text-[10px] font-bold ${(Number(i.difference) || 0) > 0 ? "rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-amber-800" : "text-sky-700 underline"}`}>
+                                  {(Number(i.difference) || 0) > 0 ? "🔁 Wrong model?" : `${(i.scans || []).length} scanned`}
+                                </button>
+                              )}
+                              {isScanAudit(detail.kind) && detailCodesOf === i.productId && (
+                                <div className="mt-1 flex flex-wrap gap-1">
+                                  {(i.scans || []).map((sc: any) => (
+                                    <span key={sc.code} className="inline-flex items-center gap-1 rounded border border-sky-200 bg-white px-1.5 py-0.5 font-mono text-[10px]">
+                                      {sc.manual ? "⌨️ " : "📦 "}{sc.code}{sc.by ? ` · ${sc.by}` : ""}
+                                      {canAudit && (
+                                        <button type="button" title="This piece is a different model" onClick={() => openMove(sc.code, i.productId, detail)} className="font-bold text-amber-700">🔁 Change model</button>
+                                      )}
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
                             </td>
                             <td className="p-2 text-center font-mono">{i.expectedStock}</td>
                             {detailPlaces(detail).map(({ key }) => (
@@ -1036,6 +1037,34 @@ export default function InventoryAuditPage() {
               </div>
             </div>
           )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Change a scan's model: the running audit or a finished one */}
+      <Dialog open={!!moveOf} onOpenChange={(o) => !o && setMoveOf(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-sm font-bold">Which model is {moveOf?.code}?</DialogTitle>
+          </DialogHeader>
+          <p className="text-[11px] text-slate-500">
+            Now counted under: <b>{(moveOf?.items || []).find((i: any) => i.productId === moveOf?.fromPid)?.productName || ""}</b>. Check the box and pick the right product: the scan moves there and the code is saved under it.
+          </p>
+          <Input autoFocus value={moveSearch} onChange={(e) => setMoveSearch(e.target.value)} placeholder="Search product, VP code or brand..." className="h-8 text-xs" />
+          <div className="max-h-72 overflow-y-auto divide-y rounded-lg border">
+            {(moveOf?.items || [])
+              .filter((i: any) => {
+                if (i.productId === moveOf?.fromPid) return false;
+                const q = moveSearch.trim().toLowerCase();
+                return !q || `${i.productName} ${i.vpCode} ${i.brand || ""} ${i.category || ""}`.toLowerCase().includes(q);
+              })
+              .slice(0, 40)
+              .map((i: any) => (
+                <button key={i.productId} type="button" onClick={() => void moveScan(i.productId)} className="block w-full px-3 py-2 text-left text-xs hover:bg-amber-50">
+                  <span className="font-bold text-slate-800">{i.productName}</span>
+                  <span className="block text-[10px] text-slate-500">{i.brand || ""} · VP {i.vpCode} · system {i.expectedStock} · scanned {(i.scans || []).length}</span>
+                </button>
+              ))}
+          </div>
         </DialogContent>
       </Dialog>
 
