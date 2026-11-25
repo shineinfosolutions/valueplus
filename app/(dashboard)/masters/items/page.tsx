@@ -2,6 +2,7 @@
 
 import { MySalesOfProduct } from "@/components/masters/MySalesOfProduct";
 import { PriceAndIncentive } from "@/components/masters/PriceAndIncentive";
+import { MissingSerialsDialog } from "@/components/masters/MissingSerialsDialog";
 import { useState, useMemo, useEffect, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -766,6 +767,8 @@ function ItemsPageContent() {
     enabled: isAdminOnly,
     queryFn: async () => Boolean((await (await fetch("/api/admin/fix-hwm70-swap")).json())?.data?.left),
   });
+  // Products with fewer saved serial numbers than stock (owner, 2026-11-25).
+  const [missingOpen, setMissingOpen] = useState(false);
   const swapHwm = async () => {
     if (!(await appConfirm("Swap the Haier HWM70-306 serial numbers: SVAK2026RI00100 (Sanjay Singh) gets CB0MUV01K01PLS37AC5V and SVAK2026RI00187 (Vinod Nishad) gets CB0MUV01K01PLSA7ZXMW (bills, serial records, delivery challan)?"))) return;
     const json = await (await fetch("/api/admin/fix-hwm70-swap", { method: "POST" })).json();
@@ -782,6 +785,10 @@ function ItemsPageContent() {
       actions={
         isSuperAdminOrAdmin ? (
           <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" variant="outline" className="text-xs border-rose-300 text-rose-700 hover:bg-rose-50" onClick={() => setMissingOpen(true)}>
+              Missing serial numbers
+            </Button>
+            <MissingSerialsDialog open={missingOpen} onClose={() => setMissingOpen(false)} />
             {hwmLeft && (
               <Button size="sm" className="bg-teal-600 text-xs text-white hover:bg-teal-700" onClick={swapHwm}>
                 Swap HWM70-306 serials (bills 100 / 187)

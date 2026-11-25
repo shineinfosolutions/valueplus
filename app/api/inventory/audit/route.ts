@@ -16,6 +16,7 @@ import { qrParts } from "@/lib/delivery-serial";
 import { imeiOf } from "@/lib/imei";
 import Invoice from "@/models/Invoice";
 import PurchaseEntry from "@/models/PurchaseEntry";
+import AuditLog from "@/models/AuditLog";
 import { makePhotoCode, photoLinkSecret } from "@/lib/photo-link";
 import type { AuditReportSummary } from "@/lib/audit-report";
 
@@ -372,7 +373,7 @@ export async function POST(req: Request) {
         return NextResponse.json({ success: false, error: audit.kind === "mobile" ? "Choose where you are scanning (Display or Drawer)." : "Choose where you are scanning (Display, Godam, Taramandal or GIDA)." }, { status: 400 });
       }
       const already = audit.items.find((i: any) => (i.scans || []).some((x: any) => alikeKey(x.code) === alikeKey(code)));
-      if (already) return NextResponse.json({ success: false, error: alreadyText(code, already), already: true }, { status: 409 });
+      if (already) return NextResponse.json({ success: false, error: alreadyText(code, already), already: true, code, productId: String(already.productId) }, { status: 409 });
 
       // Which product: a saved serial number, else a serial written on a purchase bill, else the product picked.
       const serial: any = await SerialNumber.findOne({ serialNumber: { $regex: alikePattern(code) } }).lean();
@@ -423,9 +424,93 @@ export async function POST(req: Request) {
       if (!pushed.modifiedCount) {
         const fresh: any = await InventoryAudit.findById(body.auditId).select("items.productName items.scans").lean();
         const who = (fresh?.items || []).find((i: any) => (i.scans || []).some((x: any) => alikeKey(x.code) === alikeKey(code)));
-        return NextResponse.json({ success: false, error: who ? alreadyText(code, who) : `${code} is already counted today.`, already: true }, { status: 409 });
+        return NextResponse.json({ success: false, error: who ? alreadyText(code, who) : `${code} is already counted today.`, already: true, code, productId: who ? String(who.productId) : "" }, { status: 409 });
       }
       return NextResponse.json({ success: true, data: await saveLine(pid), savedNew: !serial });
+    }
+
+    // A scan counted under the wrong model (owner, 2026-11-25: an IMEI saved as Aurora Green in an earlier audit was
+    // really the Starlight Red phone): the scan moves to the right product's line and the saved serial number is put
+    // under that product, so the next audit and billing pick the right model. Not for a phone already sold.
+    if (body.action === "move") {
+      if (!mongoose.isValidObjectId(body.auditId)) return NextResponse.json({ success: false, error: "Bad audit id" }, { status: 400 });
+      const audit: any = await InventoryAudit.findById(body.auditId).select("status kind items.productId items.productName items.scans items.locations items.expectedStock").lean();
+      if (!audit) return NextResponse.json({ success: false, error: "Audit not found" }, { status: 404 });
+      if (audit.status !== "In Progress") return NextResponse.json({ success: false, error: "This audit is already finalised." }, { status: 409 });
+      const code = String(body.code || "").trim();
+      const fromPid = String(body.fromProductId || "");
+      const toPid = String(body.toProductId || "");
+      if (!code || !fromPid || !toPid) return NextResponse.json({ success: false, error: "Choose the right product." }, { status: 400 });
+      if (fromPid === toPid) return NextResponse.json({ success: false, error: "That is the same product." }, { status: 400 });
+      const from = audit.items.find((i: any) => String(i.productId) === fromPid);
+      const to = audit.items.find((i: any) => String(i.productId) === toPid);
+      if (!from || !to) return NextResponse.json({ success: false, error: "That product is not in this audit." }, { status: 404 });
+      const scan = (from.scans || []).find((x: any) => x.code === code);
+      if (!scan) return NextResponse.json({ success: false, error: "That scan is not on this product." }, { status: 404 });
+      const serial: any = await SerialNumber.findOne({ serialNumber: code }).lean();
+      if (serial && serial.status === "SOLD") {
+        return NextResponse.json({ success: false, error: `${code} was sold${serial.invoiceNumber ? ` on bill ${serial.invoiceNumber}` : ""}; its model cannot be changed here.` }, { status: 409 });
+      }
+      const pulled = await InventoryAudit.updateOne(
+        { _id: body.auditId, status: "In Progress" },
+        { $pull: { "items.$[it].scans": { code } } },
+        { arrayFilters: [{ "it.productId": fromPid }] }
+      );
+      if (!pulled.modifiedCount) return NextResponse.json({ success: false, error: "That scan is not on this product." }, { status: 404 });
+      const { _id: _ignore, ...kept } = scan;
+      await InventoryAudit.updateOne(
+        { _id: body.auditId, status: "In Progress" },
+        { $push: { "items.$[it].scans": { ...kept, movedBy: actor.name, movedAt: new Date(), movedFrom: from.productName } } },
+        { arrayFilters: [{ "it.productId": toPid }] }
+      );
+      // Both lines' counts again from their scans.
+      const fresh: any = await InventoryAudit.findById(body.auditId).select("items").lean();
+      const now = new Date();
+      const lines: any[] = [];
+      for (const pid of [fromPid, toPid]) {
+        const line = (fresh?.items || []).find((i: any) => String(i.productId) === pid);
+        if (!line) continue;
+        const loc = scanLocations(line.scans, Number(line.locations?.notBilled) || 0, audit.kind);
+        const phys = locationTotal(loc);
+        const difference = phys - (Number(line.expectedStock) || 0);
+        await InventoryAudit.updateOne(
+          { _id: body.auditId, status: "In Progress" },
+          { $set: { "items.$[it].locations": loc, "items.$[it].physicalStock": phys, "items.$[it].difference": difference, "items.$[it].counted": true, "items.$[it].countedBy": actor.name, "items.$[it].countedAt": now } },
+          { arrayFilters: [{ "it.productId": pid }] }
+        );
+        lines.push({ productId: pid, productName: line.productName, expectedStock: Number(line.expectedStock) || 0, scans: line.scans || [], locations: loc, physicalStock: phys, difference });
+      }
+      // The saved serial number now belongs to the right product.
+      const item: any = await Item.findById(toPid).select("name vpCode code").lean();
+      const details = `Model changed in the stock audit of ${audit.auditDate || ""}: ${from.productName} → ${to.productName}`;
+      if (serial) {
+        await SerialNumber.updateOne(
+          { _id: serial._id },
+          { $set: { itemId: toPid, itemName: item?.name || to.productName, vpCode: item?.vpCode || item?.code || serial.vpCode || "-" }, $push: { history: { action: "MODEL_CHANGE", date: now, performedBy: actor.name, details } } }
+        );
+      } else {
+        await SerialNumber.create({
+          serialNumber: code,
+          itemId: toPid,
+          vpCode: item?.vpCode || item?.code || "-",
+          itemName: item?.name || to.productName,
+          status: "AVAILABLE",
+          history: [{ action: "MODEL_CHANGE", date: now, performedBy: actor.name, details }],
+        }).catch(() => {});
+      }
+      await AuditLog.create({
+        action: "audit.scan.move",
+        entityType: "InventoryAudit",
+        entityRef: code,
+        entityId: String(body.auditId),
+        reason: `${code}: ${from.productName} → ${to.productName}`,
+        performedBy: actor.name,
+        performedByUserId: actor.id,
+        performedByRole: actor.role,
+        pinVerified: false,
+        metadata: { code, fromProductId: fromPid, toProductId: toPid },
+      }).catch(() => {});
+      return NextResponse.json({ success: true, data: lines });
     }
 
     // Live save: counts are written as they are entered, stamped with who and when.
