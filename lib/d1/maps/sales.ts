@@ -676,6 +676,7 @@ const discountApprovalSpec = flat("discountapprovals", "discountApprovals", [
   ["vsp", "real"],
   ["purchasePrice", "real"],
   ["requestedPrice", "real"],
+  ["salesPrice", "real"],
 ]);
 
 /** payloadKind / payloadTarget are read out of the payload (plan: generated columns; written by the copy instead). */

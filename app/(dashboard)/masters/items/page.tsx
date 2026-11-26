@@ -57,6 +57,7 @@ import { buildAcSets } from "@/lib/ac-pair";
 import { SubCategorySelect } from "@/components/shared/SubCategorySelect";
 import { subCategoriesOf } from "@/lib/sub-category";
 import { AcSetVsp } from "@/components/shared/AcSetVsp";
+import { salesPriceOf } from "@/lib/sales-price";
 
 interface ItemFormData {
   name: string;
@@ -133,6 +134,10 @@ function ItemsPageContent() {
   // The salesman sees only the VSP (Value Plus Price) of a product: its MRP and showroom selling price are hidden
   // from his panel, so he quotes from the VSP.
   const vspOnly = userRole === "salesman" || userRole === "sales";
+  // The brand sheet's MOP and V+NLC are for the Admin and Manager only (owner, 2026-11-26).
+  const canSeeSheetPrices = ["admin", "superadmin", "manager"].includes(userRole);
+  // The salesman's price comes from the V+NLC (the server sends `salesPrice`, never the V+NLC itself to a salesman).
+  const salesFromVnlc = (it: any) => Number(it?.salesPrice) > 0 && (Number(it?.vNlc) > 0 || Math.abs(Number(it?.salesPrice) - (Number(it?.vsp) || Number(it?.sellingPrice) || 0)) >= 0.5);
 
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
@@ -1172,7 +1177,7 @@ function ItemsPageContent() {
                 {!isSalesperson && (
                   <th className="px-4 py-3 text-right text-xs font-semibold text-muted-foreground uppercase tracking-wide">Purchase ₹</th>
                 )}
-                <th className="px-4 py-3 text-right text-xs font-semibold text-muted-foreground uppercase tracking-wide">{vspOnly ? "VSP ₹" : "Selling ₹"}</th>
+                <th className="px-4 py-3 text-right text-xs font-semibold text-muted-foreground uppercase tracking-wide">{vspOnly ? "Price ₹" : "Selling ₹"}</th>
                 
                 {/* Excel-Like Filter Button in Live Stock Header */}
                 <th className="px-4 py-3 text-right text-xs font-semibold text-muted-foreground uppercase tracking-wide min-w-[170px]">
@@ -1339,7 +1344,10 @@ function ItemsPageContent() {
                         <td className="px-4 py-3 text-right font-medium">{formatCurrency(item.purchasePrice)}</td>
                       )}
                       <td className="px-4 py-3 text-right">
-                        {acSets.has(String(item._id)) ? (
+                        {vspOnly && salesFromVnlc(item) ? (
+                          // The salesman's price: V+NLC + 25% (owner, 2026-11-26).
+                          <p className="font-semibold text-emerald-700">{formatCurrency(item.salesPrice)}</p>
+                        ) : acSets.has(String(item._id)) ? (
                           <>
                             {!vspOnly && <p className="font-semibold text-foreground">{formatCurrency(item.sellingPrice)}</p>}
                             <AcSetVsp set={acSets.get(String(item._id))!} className="mt-0.5" />
@@ -1351,6 +1359,11 @@ function ItemsPageContent() {
                             <p className="font-semibold text-foreground">{formatCurrency(item.sellingPrice)}</p>
                             <p className="text-xs text-muted-foreground">MRP {formatCurrency(item.mrp)}</p>
                             <p className="text-[10px] text-emerald-600 font-medium">VSP {formatCurrency(item.vsp || item.sellingPrice)}</p>
+                            {canSeeSheetPrices && (Number(item.vNlc) > 0 || Number(item.mop) > 0) && (
+                              <p className="text-[10px] font-medium text-slate-500">
+                                {Number(item.mop) > 0 ? `MOP ${formatCurrency(item.mop)} · ` : ""}V+NLC {Number(item.vNlc) > 0 ? formatCurrency(item.vNlc) : "—"}
+                              </p>
+                            )}
                           </>
                         )}
                         {(() => {
@@ -2176,6 +2189,12 @@ function ItemsPageContent() {
                       <p className="font-bold text-[#3F63AD]">{formatCurrency(viewingItem?.sellingPrice || 0)}</p>
                     </div>
                   )}
+                  {vspOnly && viewingItem && salesFromVnlc(viewingItem) ? (
+                    <div>
+                      <p className="text-xs text-muted-foreground font-semibold uppercase">Price</p>
+                      <p className="font-bold text-emerald-700">{formatCurrency(viewingItem.salesPrice)}</p>
+                    </div>
+                  ) : (
                   <div>
                     <p className="text-xs text-muted-foreground font-semibold uppercase">VSP</p>
                     {viewingItem && acSets.has(String(viewingItem._id)) ? (
@@ -2192,6 +2211,25 @@ function ItemsPageContent() {
                       </p>
                     )}
                   </div>
+                  )}
+                  {/* Admin / Manager: the brand sheet's MOP and V+NLC, and the salesman's price from them (owner, 2026-11-26). */}
+                  {canSeeSheetPrices && viewingItem && (
+                    <>
+                      <div>
+                        <p className="text-xs text-muted-foreground font-semibold uppercase">MOP</p>
+                        <p className="font-bold text-slate-700">{Number(viewingItem.mop) > 0 ? formatCurrency(viewingItem.mop) : "—"}</p>
+                      </div>
+                      <div>
+                        <p className="text-xs text-muted-foreground font-semibold uppercase">New V+NLC</p>
+                        <p className="font-bold text-slate-700">{Number(viewingItem.vNlc) > 0 ? formatCurrency(viewingItem.vNlc) : "—"}</p>
+                      </div>
+                      <div>
+                        <p className="text-xs text-muted-foreground font-semibold uppercase">Salesman price</p>
+                        <p className="font-bold text-emerald-700">{formatCurrency(salesPriceOf(viewingItem))}</p>
+                        <p className="text-[10px] text-slate-500">{salesFromVnlc(viewingItem) ? "V+NLC + 25%" : "VSP (no V+NLC yet)"}</p>
+                      </div>
+                    </>
+                  )}
                 </div>
                 {!isFullViewer && viewingItem && <PriceAndIncentive item={viewingItem} role={userRole} />}
               </div>

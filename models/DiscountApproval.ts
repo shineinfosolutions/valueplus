@@ -14,6 +14,8 @@ export interface IDiscountApproval extends Document {
   price: number;
   /** The product's VSP and purchase price when the request was made (shown to the approver). */
   vsp?: number;
+  /** The price the discount was measured from (owner, 2026-11-26: V+NLC + 25%, else the VSP). */
+  salesPrice?: number;
   purchasePrice?: number;
   /** Set when the approver approved a different price: the price first asked for (`price` is then the approved one). */
   requestedPrice?: number;
@@ -40,6 +42,7 @@ const DiscountApprovalSchema = new Schema<IDiscountApproval>(
     sellingPrice: { type: Number, required: true },
     price: { type: Number, required: true },
     vsp: { type: Number },
+    salesPrice: { type: Number },
     purchasePrice: { type: Number },
     requestedPrice: { type: Number },
     quantity: { type: Number, default: 1 },

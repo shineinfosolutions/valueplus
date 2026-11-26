@@ -9,6 +9,7 @@ import { TIER_LABEL, SELF_MAX_PERCENT, exemptFrom, roleRank, tierFor } from "@/l
 import { lineIncentive, liveRulesOf, todayIST } from "@/lib/incentive-rules";
 import { formatCurrency } from "@/lib/utils";
 import { isOutdoorUnit } from "@/lib/ac-pair";
+import { salesPriceOf } from "@/lib/sales-price";
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 /** Every whole % from 2 to 15, in order; coloured by who must approve it (see chipTone). */
@@ -32,8 +33,9 @@ const chipTone = (percent: number) => {
  * at once to whoever decides that band, for the customer named above the chips.
  */
 export function PriceAndIncentive({ item, role }: { item: any; role: string }) {
-  // The calculator works from the VSP (Value Plus Price), the price the salesman sees; the selling price only when a product has no VSP.
-  const selling = Number(item?.vsp) || Number(item?.sellingPrice) || 0;
+  // The calculator works from the price the salesman sees (owner, 2026-11-26): V+NLC + 25% (never above the MRP),
+  // else the VSP, else the selling price. The server sends it as `salesPrice` (the salesman never gets the V+NLC).
+  const selling = Number(item?.salesPrice) || salesPriceOf(item);
   const [percentText, setPercentText] = useState("");
   const [priceText, setPriceText] = useState("");
   const [customer, setCustomer] = useState("");
@@ -220,7 +222,7 @@ export function PriceAndIncentive({ item, role }: { item: any; role: string }) {
       </p>
 
       {overList ? (
-        <p className="text-xs font-bold text-amber-700">This price is above the VSP ({formatCurrency(selling)}).</p>
+        <p className="text-xs font-bold text-amber-700">This price is above the price list ({formatCurrency(selling)}).</p>
       ) : (
         <div className="space-y-1 rounded-md bg-slate-50 p-2 text-xs">
           <p className="font-bold text-slate-800">

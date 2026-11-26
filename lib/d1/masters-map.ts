@@ -264,6 +264,8 @@ const ITEM_COLUMNS: ColumnSpec[] = [
   f("vspUpdatedAt", "date"),
   f("vspUpdatedBy", "text"),
   f("vspUpdatedFrom", "text"),
+  f("vNlc", "real"),
+  f("mop", "real"),
   f("billingEntity", "text"),
   f("minSellingPrice", "real"),
   f("lockedMinPrice", "real"),

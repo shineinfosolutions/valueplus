@@ -8,8 +8,9 @@ import { isOutdoorUnit } from "@/lib/ac-pair";
  * tab and matches its rows to catalog products so that the VSP is updated:
  *
  *   New VSP   → the product's VSP
- *   New V+NLC → read and shown, but NOT applied: the purchase price changes only
- *               through a purchase entry (owner's decision, 2026-11-17)
+ *   New V+NLC → the product's V+NLC (`vNlc`, owner 2026-11-26: the salesman's price is V+NLC + 25%); NOT the
+ *               purchase price, which changes only through a purchase entry (owner's decision, 2026-11-17)
+ *   MOP       → the product's MOP, when the tab has a MOP column
  *
  * A tab with no VSP column ("LG Panel 2025") updates nothing. MRP, DP, Store
  * Landing and every other field are left alone.
@@ -32,8 +33,10 @@ export interface VspSheetRow {
   modelKeys: string[];
   /** New VSP, or null when the tab or row has none. */
   vsp: number | null;
-  /** New V+NLC (the purchase price), or null when the tab or row has none. */
+  /** New V+NLC (the landing cost), or null when the tab or row has none. */
   cost: number | null;
+  /** MOP, or null when the tab or row has none. */
+  mop?: number | null;
 }
 
 export interface VspSheetNote {
@@ -129,7 +132,9 @@ export function parseVspWorkbook(data: Buffer | ArrayBuffer | Uint8Array): { row
     const header = grid[headerIndex].map(clean);
     const vspIndex = header.findIndex((c) => /\bvsp\b/i.test(c));
     // "New V+NLC" / "NEW V+NLC" — the store's landing cost from the brand.
-    const costIndex = header.findIndex((c) => /v\s*\+\s*nl/i.test(c));
+    const costIndex = vnlcColumn(header);
+    // "MOP" / "Oct MOP" (mobile FOFO, Eureka, Faber sheets).
+    const mopIndex = header.findIndex((c) => /\bmop\b/i.test(c));
     if (vspIndex < 0 && costIndex < 0) {
       notes.push({ sheet, message: `Sheet "${sheet}" was skipped: it has neither a "New V+NLC" nor a "New VSP" column.` });
       continue;
@@ -170,6 +175,7 @@ export function parseVspWorkbook(data: Buffer | ArrayBuffer | Uint8Array): { row
 
       const vsp = vspIndex >= 0 ? toPrice(row[vspIndex]) : null;
       const cost = costIndex >= 0 ? toPrice(row[costIndex]) : null;
+      const mop = mopIndex >= 0 ? toPrice(row[mopIndex]) : null;
       const model = [...models, ...descriptions].sort((a, b) => b.length - a.length)[0];
       if (vsp === null && cost === null) {
         notes.push({ sheet, message: `${model} (sheet "${sheet}", row ${i + 1}) was skipped: it has no V+NLC or VSP value.` });
@@ -200,11 +206,25 @@ export function parseVspWorkbook(data: Buffer | ArrayBuffer | Uint8Array): { row
         modelKeys,
         vsp,
         cost,
+        mop,
       });
     }
   }
 
   return { rows, notes };
+}
+
+/**
+ * The V+NLC column of a tab. Some tabs have two ("Current V+NLC" and "NEW V+NLC FROM 1ST DEC"; "New V+NLC" and
+ * "Diwali Special V+NLC"): the new / revised one is taken, never a "current" or special-offer one when there is
+ * another; a tab with only a special one ("Special V+NLC till 30th Nov") uses it.
+ */
+export function vnlcColumn(header: string[]): number {
+  const all = header.map((c, i) => (/v\s*\+\s*nl/i.test(c) ? i : -1)).filter((i) => i >= 0);
+  if (all.length <= 1) return all[0] ?? -1;
+  const plain = all.filter((i) => !/current|diwali|special|till/i.test(header[i]));
+  const pick = plain.find((i) => /new|revised|from/i.test(header[i])) ?? plain[0];
+  return pick ?? all[0];
 }
 
 export interface VspMatchResult {
@@ -222,6 +242,10 @@ export interface VspMatchResult {
     newCost: number | null;
     oldVsp: number;
     newVsp: number | null;
+    oldVnlc?: number;
+    newVnlc?: number | null;
+    oldMop?: number;
+    newMop?: number | null;
   }[];
   /** Products found, already on these prices. */
   unchanged: { itemId: string; name: string; model: string; sheet: string; cost: number | null; vsp: number | null }[];
@@ -283,7 +307,7 @@ export function matchVspRows(rows: VspSheetRow[], items: any[]): VspMatchResult 
   }
 
   const result: VspMatchResult = { updates: [], unchanged: [], notAdded: [], skipped: [] };
-  const decided = new Map<string, { cost: number | null; vsp: number | null; sheet: string }>();
+  const decided = new Map<string, { cost: number | null; vsp: number | null; mop: number | null; sheet: string }>();
 
   for (const row of rows) {
     const matched = new Map<string, any>();
@@ -318,7 +342,7 @@ export function matchVspRows(rows: VspSheetRow[], items: any[]): VspMatchResult 
       if (earlier) {
         // The same product listed twice: the first prices in the sheet are kept and
         // a different later price is reported, never silently applied over them.
-        if (earlier.cost !== row.cost || earlier.vsp !== row.vsp) {
+        if (earlier.cost !== row.cost || earlier.vsp !== row.vsp || earlier.mop !== (row.mop ?? null)) {
           result.skipped.push({
             model: row.model,
             sheet: row.sheet,
@@ -329,15 +353,21 @@ export function matchVspRows(rows: VspSheetRow[], items: any[]): VspMatchResult 
         }
         continue;
       }
-      decided.set(itemId, { cost: row.cost, vsp: row.vsp, sheet: row.sheet });
+      decided.set(itemId, { cost: row.cost, vsp: row.vsp, mop: row.mop ?? null, sheet: row.sheet });
 
       const oldCost = Number(item.purchasePrice) || 0;
       const oldVsp = Number(item.vsp) || 0;
       // The sheet never changes the purchase price (see the top of this file).
       const newCost: number | null = null;
       const newVsp = row.vsp !== null && !samePrice(oldVsp, row.vsp) ? row.vsp : null;
+      // The V+NLC and MOP are kept on the product (not the purchase price).
+      const oldVnlc = Number(item.vNlc) || 0;
+      const newVnlc = row.cost !== null && !samePrice(oldVnlc, row.cost) ? row.cost : null;
+      const oldMop = Number(item.mop) || 0;
+      const rowMop = row.mop ?? null;
+      const newMop = rowMop !== null && !samePrice(oldMop, rowMop) ? rowMop : null;
 
-      if (newCost === null && newVsp === null) {
+      if (newCost === null && newVsp === null && newVnlc === null && newMop === null) {
         result.unchanged.push({ itemId, name: item.name, model: row.model, sheet: row.sheet, cost: row.cost, vsp: row.vsp });
       } else {
         result.updates.push({
@@ -350,6 +380,10 @@ export function matchVspRows(rows: VspSheetRow[], items: any[]): VspMatchResult 
           newCost,
           oldVsp,
           newVsp,
+          oldVnlc,
+          newVnlc,
+          oldMop,
+          newMop,
         });
       }
     }

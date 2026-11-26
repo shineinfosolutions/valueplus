@@ -36,6 +36,10 @@ export interface IItem extends Document {
   vspUpdatedAt?: Date;
   vspUpdatedBy?: string;
   vspUpdatedFrom?: string;
+  /** From the brand price sheet (owner, 2026-11-26): the store's landing cost "New V+NLC" and the "MOP". Shown to the
+   *  Admin / Manager only; the salesman sees V+NLC + 25% (lib/sales-price.ts). Not the purchase price. */
+  vNlc?: number;
+  mop?: number;
   /** Which of the store's two billing names this product is sold under. Set when
    *  the product is purchased; absent on older products, which are Value Plus. */
   billingEntity?: "valueplus" | "ashoka";
@@ -122,6 +126,8 @@ const ItemSchema = new Schema<IItem>(
     vspUpdatedAt: { type: Date },
     vspUpdatedBy: { type: String, default: "" },
     vspUpdatedFrom: { type: String, default: "" },
+    vNlc: { type: Number, default: 0 },
+    mop: { type: Number, default: 0 },
     minSellingPrice: { type: Number, default: 0 },
     lockedMinPrice: { type: Number, default: 0 },
     priceLockedBy: { type: String, default: "" },

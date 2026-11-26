@@ -9,6 +9,7 @@ import { cleanRules, flatFieldsFor } from "@/lib/incentive-rules";
 import { readWithShadow } from "@/lib/d1/shadow";
 import { listItems } from "@/lib/repo/masters/items";
 import { MASTER_COMPARE } from "@/lib/repo/masters/compare";
+import { salesPriceOf } from "@/lib/sales-price";
 
 export async function GET(req: Request) {
   try {
@@ -101,12 +102,14 @@ export async function GET(req: Request) {
     // is set it is filled in from the purchase rate here, on the server.
     const actor = await getActor().catch(() => null);
     const hidePurchase = !!actor && ["salesman", "sales"].includes(actor.role);
+    // The salesman's price (owner, 2026-11-26): V+NLC + 25%, never above the MRP; the VSP when there is no V+NLC. The
+    // salesman never gets the V+NLC or MOP themselves.
     const out = hidePurchase
       ? withAwaiting.map((it: any) => {
-          const { purchasePrice, ...rest } = it;
-          return { ...rest, minSellingPrice: it.minSellingPrice || purchasePrice || 0 };
+          const { purchasePrice, vNlc, mop, ...rest } = it;
+          return { ...rest, salesPrice: salesPriceOf(it), minSellingPrice: it.minSellingPrice || purchasePrice || 0 };
         })
-      : withAwaiting;
+      : withAwaiting.map((it: any) => ({ ...it, salesPrice: salesPriceOf(it) }));
 
     return NextResponse.json({ success: true, data: out });
   } catch (error: any) {

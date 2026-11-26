@@ -24,7 +24,7 @@ import { freezeMissingLineCosts } from "@/lib/sale-cost";
 export const maxDuration = 60;
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10 MB
-const EXCEL_EXTENSIONS = [".xlsx", ".xls", ".csv"];
+const EXCEL_EXTENSIONS = [".xlsx", ".xls", ".xlsm", ".csv"];
 
 export async function POST(req: Request) {
   try {
@@ -50,7 +50,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ success: false, error: "File is larger than 10 MB." }, { status: 400 });
     }
     if (!EXCEL_EXTENSIONS.some((ext) => file.name.toLowerCase().endsWith(ext))) {
-      return NextResponse.json({ success: false, error: "Upload an Excel file (.xlsx, .xls or .csv)." }, { status: 400 });
+      return NextResponse.json({ success: false, error: "Upload an Excel file (.xlsx, .xls, .xlsm or .csv)." }, { status: 400 });
     }
 
     const { rows, notes } = parseVspWorkbook(Buffer.from(await file.arrayBuffer()));
@@ -66,7 +66,7 @@ export async function POST(req: Request) {
     }
 
     await connectToDatabase();
-    const items = await Item.find({}, { name: 1, code: 1, vpCode: 1, supplierCodes: 1, brand: 1, vsp: 1, purchasePrice: 1, sellingPrice: 1 }).lean();
+    const items = await Item.find({}, { name: 1, code: 1, vpCode: 1, supplierCodes: 1, brand: 1, vsp: 1, vNlc: 1, mop: 1, purchasePrice: 1, sellingPrice: 1 }).lean();
     const result = matchVspRows(rows, items);
 
     let applied = 0;
@@ -90,6 +90,9 @@ export async function POST(req: Request) {
               set.vspUpdatedBy = actor.name;
               set.vspUpdatedFrom = file.name;
             }
+            // The sheet's V+NLC and MOP (owner, 2026-11-26): the salesman's price is V+NLC + 25%.
+            if (u.newVnlc !== null && u.newVnlc !== undefined) set.vNlc = u.newVnlc;
+            if (u.newMop !== null && u.newMop !== undefined) set.mop = u.newMop;
             return { updateOne: { filter: { _id: u.itemId }, update: { $set: set } } };
           })
       );
@@ -102,7 +105,7 @@ export async function POST(req: Request) {
           action: "item.price.import",
           entityType: "Item",
           entityRef: file.name,
-          reason: `VSP updated from sheet "${file.name}" for ${applied} products`,
+          reason: `Prices (VSP / V+NLC / MOP) updated from sheet "${file.name}" for ${applied} products`,
           performedBy: actor.name,
           performedByUserId: actor.id,
           performedByRole: actor.role,
@@ -115,6 +118,10 @@ export async function POST(req: Request) {
               newCost: u.newCost,
               oldVsp: u.oldVsp,
               newVsp: u.newVsp,
+              oldVnlc: u.oldVnlc,
+              newVnlc: u.newVnlc,
+              oldMop: u.oldMop,
+              newMop: u.newMop,
             })),
           },
         });

@@ -79,7 +79,7 @@ export async function POST(req: Request) {
         await notifyRoles(decidersOf(l.tier), {
           type: "approval_request",
           title: `Discount approval: ${l.percent}% off ${l.itemName}`,
-          message: `${actor.name} wants ${inr(l.vsp || l.sellingPrice)} -> ${inr(l.price)} (${l.percent}% off) x ${l.quantity} for ${customerName}.`,
+          message: `${actor.name} wants ${inr(l.salesPrice || l.vsp || l.sellingPrice)} -> ${inr(l.price)} (${l.percent}% off) x ${l.quantity} for ${customerName}.`,
           link: "/dashboard",
           createdBy: actor.name,
         });
@@ -125,13 +125,14 @@ export async function PATCH(req: Request) {
     const r2 = (n: number) => Math.round(n * 100) / 100;
     const otherPrice = body.price === undefined || body.price === null || body.price === "" ? null : r2(Number(body.price));
     if (decision === "approve" && otherPrice !== null && Math.abs(otherPrice - doc.price) >= 0.01) {
-      // The discount is measured from the VSP (the selling price for a request made before the VSP was stored).
-      const base = Number(doc.vsp) || Number(doc.sellingPrice) || 0;
+      // The discount is measured from the salesman's price (V+NLC + 25%, owner 2026-11-26); an older request from its
+      // VSP, or the selling price for one made before the VSP was stored.
+      const base = Number(doc.salesPrice) || Number(doc.vsp) || Number(doc.sellingPrice) || 0;
       if (!Number.isFinite(otherPrice) || otherPrice <= 0) {
         return NextResponse.json({ success: false, error: "Enter a valid price per piece." }, { status: 400 });
       }
       if (otherPrice > base) {
-        return NextResponse.json({ success: false, error: `The price cannot be above the VSP (${inr(base)}).` }, { status: 400 });
+        return NextResponse.json({ success: false, error: `The price cannot be above the price list (${inr(base)}).` }, { status: 400 });
       }
       const newPercent = base > 0 ? r2(((base - otherPrice) / base) * 100) : 0;
       const newTier = tierFor(newPercent);

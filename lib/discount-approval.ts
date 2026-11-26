@@ -3,12 +3,13 @@ import connectToDatabase from "@/lib/db";
 import Item from "@/models/Item";
 import DiscountApproval from "@/models/DiscountApproval";
 import { isOutdoorUnit } from "@/lib/ac-pair";
+import { salesPriceOf } from "@/lib/sales-price";
 
 /**
  * Discount approval on estimates and bills.
  *
- * The discount is how far the price offered is below the product's VSP (the price the salesman sees; the selling
- * price only for a product with no VSP — owner's decision, 2026-11-17). Who may give it:
+ * The discount is how far the price offered is below the price the salesman sees (lib/sales-price.ts, owner
+ * 2026-11-26: V+NLC + 25%, never above the MRP; the VSP — or the selling price — for a product with no V+NLC). Who may give it:
  *   up to 7%            the salesman himself (no approval)
  *   above 7%, up to 10% the Cashier
  *   above 10%, up to 12% the Store Manager
@@ -34,9 +35,11 @@ export interface DiscountLine {
   itemId: string;
   itemName: string;
   brand: string;
-  /** The catalog selling price (shown to the approver). The discount is measured from `vsp` (or this, with no VSP). */
+  /** The catalog selling price (shown to the approver). The discount is measured from `salesPrice`. */
   sellingPrice: number;
   vsp: number;
+  /** The price the discount is measured from (V+NLC + 25%, or the VSP). */
+  salesPrice: number;
   purchasePrice: number;
   price: number;
   quantity: number;
@@ -62,7 +65,7 @@ export async function discountedLines(items: any[]): Promise<DiscountLine[]> {
   const ids = lines.map((l) => l?.itemId).filter((id) => mongoose.isValidObjectId(id));
   const names = lines.map((l) => String(l?.itemName || l?.name || "").trim()).filter(Boolean);
   if (ids.length + names.length === 0) return [];
-  const catalog: any[] = await Item.find({ $or: [{ _id: { $in: ids } }, { name: { $in: names } }] }, { name: 1, brand: 1, sellingPrice: 1, vsp: 1, purchasePrice: 1 }).lean();
+  const catalog: any[] = await Item.find({ $or: [{ _id: { $in: ids } }, { name: { $in: names } }] }, { name: 1, brand: 1, sellingPrice: 1, vsp: 1, vNlc: 1, mrp: 1, purchasePrice: 1 }).lean();
   const byId = new Map(catalog.map((c) => [String(c._id), c]));
   const byName = new Map(catalog.map((c) => [normKey(c.name), c]));
 
@@ -74,7 +77,7 @@ export async function discountedLines(items: any[]): Promise<DiscountLine[]> {
     // carries the set's price and is checked against the set VSP).
     if (isOutdoorUnit(prod)) continue;
     const selling = Number(prod.sellingPrice) || 0;
-    const base = Number(prod.vsp) || selling;
+    const base = salesPriceOf(prod);
     if (base <= 0) continue;
     const price = (Number(l.rate) || 0) - (Number(l.discount) || 0);
     if (price >= base) continue;
@@ -87,6 +90,7 @@ export async function discountedLines(items: any[]): Promise<DiscountLine[]> {
       brand: String(prod.brand || ""),
       sellingPrice: selling,
       vsp: Number(prod.vsp) || 0,
+      salesPrice: base,
       purchasePrice: Number(prod.purchasePrice) || 0,
       price: r2(price),
       quantity: Number(l.quantity ?? l.qty) || 1,

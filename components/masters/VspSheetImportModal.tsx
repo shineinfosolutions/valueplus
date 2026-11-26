@@ -36,6 +36,10 @@ interface VspReport {
     newCost: number | null;
     oldVsp: number;
     newVsp: number | null;
+    oldVnlc?: number;
+    newVnlc?: number | null;
+    oldMop?: number;
+    newMop?: number | null;
   }[];
   unchanged: { itemId: string; name: string; model: string; sheet: string; cost: number | null; vsp: number | null }[];
   notAdded: { model: string; sapCode: string; sheet: string; cost: number | null; vsp: number | null; message: string }[];
@@ -153,7 +157,7 @@ export function VspSheetImportModal({
           <input
             ref={fileInputRef}
             type="file"
-            accept=".xlsx,.xls,.csv"
+            accept=".xlsx,.xls,.xlsm,.csv"
             className="hidden"
             onChange={handleFile}
           />
@@ -201,7 +205,7 @@ export function VspSheetImportModal({
               {report.applied && (
                 <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs font-semibold text-emerald-800">
                   <CheckCircle2 className="w-4 h-4 shrink-0" />
-                  VSP updated for {report.appliedCount} product{report.appliedCount === 1 ? "" : "s"}. Purchase price, MRP,
+                  VSP, V+NLC and MOP updated for {report.appliedCount} product{report.appliedCount === 1 ? "" : "s"}. Purchase price, MRP,
                   selling price and floor price were not changed; the purchase price changes only through a purchase entry.
                 </div>
               )}
@@ -222,6 +226,8 @@ export function VspSheetImportModal({
                         <tr>
                           <th className="p-2.5">Product</th>
                           <th className="p-2.5">Sheet</th>
+                          <th className="p-2.5 text-right">MOP</th>
+                          <th className="p-2.5 text-right">V+NLC</th>
                           <th className="p-2.5 text-right">VSP</th>
                         </tr>
                       </thead>
@@ -233,6 +239,12 @@ export function VspSheetImportModal({
                               <p className="text-[10px] font-mono text-slate-400">{u.code}</p>
                             </td>
                             <td className="p-2.5 text-slate-500">{u.sheet}</td>
+                            <td className="p-2.5 text-right">
+                              <PriceChange oldValue={u.oldMop || 0} newValue={u.newMop ?? null} />
+                            </td>
+                            <td className="p-2.5 text-right">
+                              <PriceChange oldValue={u.oldVnlc || 0} newValue={u.newVnlc ?? null} />
+                            </td>
                             <td className="p-2.5 text-right">
                               <PriceChange oldValue={u.oldVsp} newValue={u.newVsp} />
                             </td>
