@@ -1363,7 +1363,7 @@ function ItemsPageContent() {
                       {!isSalesperson && (
                         <td className="px-4 py-3 text-right font-medium">{formatCurrency(item.purchasePrice)}</td>
                       )}
-                      <td className="px-4 py-3 text-right">
+                      <td className="px-4 py-3 text-right min-w-[150px] whitespace-nowrap">
                         {vspOnly && salesFromVnlc(item) ? (
                           // The salesman's price: V+NLC + 25% (owner, 2026-11-26).
                           <p className="font-semibold text-emerald-700">{formatCurrency(item.salesPrice)}</p>
@@ -1398,14 +1398,17 @@ function ItemsPageContent() {
                                 if (canSetIncentive) setIncentiveItem(item);
                               }}
                               className={cn(
-                                "inline-flex items-center gap-1 mt-1 text-[10px] font-bold rounded-full px-2 py-0.5 border",
+                                // One rule per line in a rounded box, kept to the right (a round pill squeezed the rules into a circle).
+                                "ml-auto mt-1 flex w-fit items-start gap-1 rounded-lg border px-2 py-1 text-left text-[10px] font-bold leading-tight",
                                 live.length > 0 ? "text-emerald-700 bg-emerald-50 border-emerald-200" : "text-slate-500 bg-slate-50 border-dashed border-slate-300",
                                 canSetIncentive && "hover:bg-emerald-100 cursor-pointer"
                               )}
                               title={canSetIncentive ? "Set incentive rules" : "Incentive"}
                             >
-                              <Gift className="w-2.5 h-2.5" />
-                              {live.length > 0 ? live.map(ruleText).join(" + ") : "Set incentive"}
+                              <Gift className="mt-px w-2.5 h-2.5 shrink-0" />
+                              <span className="flex flex-col">
+                                {live.length > 0 ? live.map((r, i) => <span key={i}>{i > 0 ? "+ " : ""}{ruleText(r)}</span>) : <span>Set incentive</span>}
+                              </span>
                             </button>
                           );
                         })()}
