@@ -221,6 +221,7 @@ export const STOCK_CASH_SPECS: MasterSpec[] = [
       ["billDate", "text"], ["dueDate", "text"], ["subtotal", "real"], ["gst", "real"], ["total", "real"], ["paid", "real"],
       ["balance", "real"], ["status", "text"], ["cancelledAt", "text"], ["cancelledBy", "text"], ["cancelReason", "text"],
       ["lastModifiedReason", "text"], ["backdateStatus", "text"], ["backdateRequestedBy", "text"], ["backdateMadeOn", "text"],
+      ["billFile", "json"],
     ],
     { known: ["items"], children: [lineChild(LINE_TABLES.purchaseEntryItems)] }
   ),

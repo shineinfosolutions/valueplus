@@ -45,9 +45,11 @@ interface PurchaseCreationModalProps {
    *  matched against Suppliers by phone first, then used to auto-fill the
    *  form so the admin doesn't have to retype what the invoice already says. */
   preloadedSupplier?: { name?: string; phone?: string; gstin?: string };
+  /** The supplier's bill PDF that was imported: saved with the entry once it is created (owner, 2026-11-26). */
+  preloadedBillPdf?: File;
 }
 
-export function PurchaseCreationModal({ isOpen, onClose, mode = "entry", preloadedItem, preloadedItems, preloadedSupplier }: PurchaseCreationModalProps) {
+export function PurchaseCreationModal({ isOpen, onClose, mode = "entry", preloadedItem, preloadedItems, preloadedSupplier, preloadedBillPdf }: PurchaseCreationModalProps) {
   const queryClient = useQueryClient();
   const { data: session } = useSession();
   const { activeLocation, locations } = useBranch();
@@ -58,6 +60,8 @@ export function PurchaseCreationModal({ isOpen, onClose, mode = "entry", preload
 
   const [currentMode, setCurrentMode] = useState<"entry" | "debit-note" | "order">(mode);
   const [createdBillToPrint, setCreatedBillToPrint] = useState<any | null>(null);
+  // The supplier's bill PDF kept with the entry (imported, or attached here by hand).
+  const [billPdf, setBillPdf] = useState<File | null>(null);
   // Starts unset on purpose — the form used to silently assume "fully paid"
   // whenever nobody touched the amount field, which meant the supplier's
   // payable balance almost never actually recorded a pending amount. Forcing
@@ -152,6 +156,7 @@ export function PurchaseCreationModal({ isOpen, onClose, mode = "entry", preload
   useEffect(() => {
     if (isOpen && !prevIsOpenRef.current) {
       setCurrentMode(mode);
+      setBillPdf(preloadedBillPdf || null);
       setBillingEntity("");
       setPaymentMadeChoice("no");
       setAmountPaidNow("");
@@ -669,6 +674,23 @@ export function PurchaseCreationModal({ isOpen, onClose, mode = "entry", preload
       if (data) {
         setCreatedBillToPrint(data);
       }
+      // The bill PDF is saved with the entry just made (a failure is reported; the entry itself is already saved).
+      const pdf = billPdf;
+      if (pdf && currentMode === "entry" && data?._id) {
+        const fd = new FormData();
+        fd.append("id", String(data._id));
+        fd.append("file", pdf);
+        fetch("/api/purchase-entries/bill-file", { method: "POST", body: fd })
+          .then((r) => r.json())
+          .then((j) => {
+            if (j.success) {
+              toast.success("Bill PDF saved with the purchase entry.");
+              queryClient.invalidateQueries({ queryKey: ["purchase-entries"] });
+            } else toast.error(j.error || "The bill PDF could not be saved. The Admin can attach it from the list.");
+          })
+          .catch(() => toast.error("The bill PDF could not be saved. The Admin can attach it from the list."));
+      }
+      setBillPdf(null);
       onClose();
       // Reset form
       setForm({
@@ -922,6 +944,34 @@ export function PurchaseCreationModal({ isOpen, onClose, mode = "entry", preload
                   </p>
                 )}
               </div>
+
+              {!isOrder && currentMode === "entry" && (
+                <div className="space-y-1.5">
+                  <Label className="text-xs text-slate-600">📎 Supplier bill PDF</Label>
+                  {billPdf ? (
+                    <div className="flex items-center gap-2 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1.5 text-xs">
+                      <span className="min-w-0 flex-1 truncate font-semibold text-emerald-800" title={billPdf.name}>{billPdf.name}</span>
+                      <button type="button" className="font-bold text-rose-600" onClick={() => setBillPdf(null)} title="Remove">×</button>
+                    </div>
+                  ) : (
+                    <Input
+                      type="file"
+                      accept="application/pdf,.pdf"
+                      className="bg-slate-50 text-xs"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0] || null;
+                        if (f && !/\.pdf$/i.test(f.name)) {
+                          toast.error("Attach the bill as a PDF file.");
+                          e.target.value = "";
+                          return;
+                        }
+                        setBillPdf(f);
+                      }}
+                    />
+                  )}
+                  <p className="text-[10px] text-slate-500">Saved with the entry; the Admin can open it any time.</p>
+                </div>
+              )}
 
               <div className="space-y-1.5">
                 <Label className="text-xs text-slate-600">Voucher Date</Label>

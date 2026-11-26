@@ -370,7 +370,9 @@ async function main() {
     for (const spec of STOCK_CASH_SPECS) {
       const cols = (await all(db, `PRAGMA table_info(${spec.table})`)).map((c) => c.name);
       const want = tableColumns(spec);
-      check(JSON.stringify(cols) === JSON.stringify(want) && want.length <= 100, `${spec.table}: ${cols.length} columns match the mapping (≤ 100: one row per statement)`);
+      // The same columns in any order: a column added later by ALTER TABLE goes to the end of the table.
+      const sameSet = (a: string[], b: string[]) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
+      check(sameSet(cols, want) && want.length <= 100, `${spec.table}: ${cols.length} columns match the mapping (≤ 100: one row per statement)`);
       for (const child of spec.children || []) {
         const ccols = (await all(db, `PRAGMA table_info(${child.table})`)).map((c) => c.name);
         const lt = Object.values(LINE_TABLES).find((t) => t.table === child.table)!;

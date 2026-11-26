@@ -11,7 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Plus, Search, ClipboardList, Trash2, AlertTriangle, MoreHorizontal, XCircle, Printer, Download, Eye, UploadCloud, Ban, History, Wallet, Pencil, Clock, Barcode } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { AuthorizePinDialog, PinAuthResult } from "@/components/AuthorizePinDialog";
-import { useState, useMemo, useEffect, Suspense } from "react";
+import { useState, useMemo, useEffect, useRef, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { formatCurrency, formatDate } from "@/lib/utils";
@@ -97,6 +97,8 @@ function PurchaseEntriesContent() {
   // Whatever supplier name/phone/GSTIN the import flow read off the PDF's
   // own letterhead — cleared alongside importedItems for the same reason.
   const [importedSupplier, setImportedSupplier] = useState<{ name?: string; phone?: string; gstin?: string } | null>(null);
+  // The imported supplier bill PDF, saved with the entry after it is created (owner, 2026-11-26).
+  const [importedPdf, setImportedPdf] = useState<File | null>(null);
 
   // ?view=<entry id> (from the product ledger): open that bill's View / Print once the list has loaded. A purchase
   // return (debit note) is not in the main list, so it is looked up among the debit notes.
@@ -154,6 +156,31 @@ function PurchaseEntriesContent() {
   const { canChange: canCorrectBill } = useChangeRole();
   const { data: authSession } = useSession();
   const userRole = String((authSession?.user as any)?.role || "").toLowerCase();
+  // Supplier bill PDFs (owner, 2026-11-26): only the Admin opens them or attaches one to an older entry.
+  const isAdminUser = ["admin", "superadmin"].includes(userRole);
+  const attachInput = useRef<HTMLInputElement>(null);
+  const attachFor = useRef("");
+  const [attachingId, setAttachingId] = useState("");
+  const attachPdf = async (file: File | undefined) => {
+    const id = attachFor.current;
+    if (attachInput.current) attachInput.current.value = "";
+    if (!file || !id) return;
+    if (!/\.pdf$/i.test(file.name)) return toast.error("Attach the bill as a PDF file.");
+    setAttachingId(id);
+    try {
+      const fd = new FormData();
+      fd.append("id", id);
+      fd.append("file", file);
+      const json = await (await fetch("/api/purchase-entries/bill-file", { method: "POST", body: fd })).json();
+      if (!json.success) return toast.error(json.error || "Could not save the PDF.");
+      toast.success("Bill PDF saved.");
+      queryClient.invalidateQueries({ queryKey: ["purchase-entries"] });
+    } catch {
+      toast.error("Could not save the PDF. Check the connection and try again.");
+    } finally {
+      setAttachingId("");
+    }
+  };
   const pendingChanges = usePendingChanges();
 
   const cancelMutation = useMutation({
@@ -382,6 +409,33 @@ function PurchaseEntriesContent() {
                         >
                           <Printer className="w-4 h-4" />
                         </Button>
+                        {/* The supplier's bill PDF (owner, 2026-11-26): the Admin opens it, or attaches one to an older entry. */}
+                        {isAdminUser && e.billFile?.key && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-8 px-2 text-xs font-bold text-emerald-700 hover:bg-emerald-50"
+                            onClick={() => window.open(`/api/purchase-entries/bill-file?id=${e._id}`, "_blank", "noopener")}
+                            title={`${e.billFile.name || "Bill PDF"} · saved by ${e.billFile.uploadedBy || ""}`}
+                          >
+                            📄 Bill PDF
+                          </Button>
+                        )}
+                        {isAdminUser && !e.billFile?.key && e.type !== "debit-note" && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            disabled={attachingId === e._id}
+                            className="h-8 px-2 text-xs text-slate-500 hover:bg-slate-50"
+                            onClick={() => {
+                              attachFor.current = String(e._id);
+                              attachInput.current?.click();
+                            }}
+                            title="Attach the supplier's bill PDF"
+                          >
+                            {attachingId === e._id ? "Saving..." : "📎 Attach PDF"}
+                          </Button>
+                        )}
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
                             <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground hover:text-foreground">
@@ -452,8 +506,10 @@ function PurchaseEntriesContent() {
           setIsFormOpen(false);
           setImportedItems(null);
           setImportedSupplier(null);
+          setImportedPdf(null);
         }}
         mode="entry"
+        preloadedBillPdf={importedPdf || undefined}
         preloadedItems={importedItems || undefined}
         preloadedSupplier={importedSupplier || undefined}
       />
@@ -461,14 +517,16 @@ function PurchaseEntriesContent() {
       <PurchaseImportModal
         open={isImportOpen}
         onOpenChange={setIsImportOpen}
-        onResolved={(items, supplier) => {
+        onResolved={(items, supplier, billPdf) => {
           setImportedItems(items);
           setImportedSupplier(supplier || null);
+          setImportedPdf(billPdf || null);
           setIsImportOpen(false);
           setIsFormOpen(true);
         }}
       />
 
+      <input ref={attachInput} type="file" accept="application/pdf,.pdf" className="hidden" onChange={(ev) => attachPdf(ev.target.files?.[0])} />
       <RecordBillPaymentDialog bill={billToPay} onOpenChange={(open) => !open && setBillToPay(null)} />
 
       {/* Print / Download Purchase Bill Modal */}

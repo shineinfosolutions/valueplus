@@ -150,10 +150,11 @@ export function PurchaseImportModal({
   /** Items ready for PurchaseCreationModal's `preloadedItems` prop, plus
    *  whatever supplier name/phone/GSTIN was read off the invoice's own
    *  letterhead (PDF only — undefined for an Excel/CSV upload). */
-  onResolved: (items: any[], supplier?: { name?: string; phone?: string; gstin?: string }) => void;
+  onResolved: (items: any[], supplier?: { name?: string; phone?: string; gstin?: string }, billPdf?: File) => void;
 }) {
   const queryClient = useQueryClient();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const pickedFile = useRef<File | null>(null);
   const [rows, setRows] = useState<PreviewRow[]>([]);
   const [meta, setMeta] = useState<{
     sourceType: "excel" | "pdf";
@@ -258,6 +259,8 @@ export function PurchaseImportModal({
     if (!file) return;
     setRows([]);
     setMeta(null);
+    // The supplier's bill PDF is kept with the purchase entry once it is saved (owner, 2026-11-26).
+    pickedFile.current = /\.pdf$/i.test(file.name) ? file : null;
     parseMutation.mutate(file);
   };
 
@@ -408,7 +411,7 @@ export function PurchaseImportModal({
     onSuccess: (resolved) => {
       queryClient.invalidateQueries({ queryKey: ["items"] });
       toast.success(`${resolved.length} row(s) ready — opening the purchase entry`);
-      onResolved(resolved, supplier);
+      onResolved(resolved, supplier, pickedFile.current || undefined);
     },
     onError: (e: any) => toast.error(e.message),
   });

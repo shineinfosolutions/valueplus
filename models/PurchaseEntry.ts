@@ -25,6 +25,9 @@ export interface IPurchaseEntry extends Document {
   billingEntity?: "valueplus" | "ashoka";
   billDate: string;
   dueDate?: string;
+  /** The supplier's bill (PDF) uploaded with this entry (owner, 2026-11-26), kept in R2 for the Admin to open:
+   *  { key, name, size, type, uploadedBy, uploadedAt }. */
+  billFile?: { key: string; name: string; size: number; type: string; uploadedBy: string; uploadedAt: Date };
   items?: Array<{
     itemId: string;
     name: string;
@@ -90,6 +93,7 @@ const PurchaseEntrySchema = new Schema<IPurchaseEntry>(
     backdateStatus: { type: String, enum: ["approved", "pending", "rejected", ""], default: "" },
     backdateRequestedBy: { type: String, default: "" },
     backdateMadeOn: { type: String, default: "" },
+    billFile: { type: Schema.Types.Mixed, default: undefined },
   },
   { timestamps: true, collection: "purchase_entries" }
 );
