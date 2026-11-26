@@ -121,8 +121,10 @@ function parseBajaj(t: string): ParsedDo {
   r.emi = amountAfter(t, "Total EMI");
   r.totalGst = amountAfter(t, "Total GST");
   r.convenienceFee = amountAfter(t, "Convenience Fee Charges");
-  r.downPayment = amountAfter(t, "DP from Customer(?=[ \\t]+\\d)");
   r.totalDeductions = amountAfter(t, "Total Deductions(?=[ \\t]+\\d)");
+  // The customer pays the DO's Total Deductions (Z), not only its "DP from Customer" line (owner, 2026-11-26: DP 619,
+  // Total Deductions 1578 → the customer's down payment is 1578). A DO without the total keeps the DP line.
+  r.downPayment = r.totalDeductions || amountAfter(t, "DP from Customer(?=[ \\t]+\\d)");
   r.netDisbursement = amountAfter(t, "Net Disbursement(?=[ \\t]+\\d)");
   const addr = t.match(/Address of the customer for delivery\s*:\s*([\s\S]+?)\s*Mobile Number\s*:\s*(\d{10})/i);
   if (addr) {
