@@ -4,7 +4,7 @@ import connectToDatabase from "@/lib/db";
 import Item from "@/models/Item";
 import AuditLog from "@/models/AuditLog";
 import { getActor } from "@/lib/requirePermission";
-import { parseVspWorkbook, matchVspRows } from "@/lib/vsp-import";
+import { parseVspWorkbook, matchVspRows, priceUpdateSet } from "@/lib/vsp-import";
 import { freezeMissingLineCosts } from "@/lib/sale-cost";
 
 /**
@@ -81,18 +81,9 @@ export async function POST(req: Request) {
         result.updates
           .filter((u) => mongoose.isValidObjectId(u.itemId))
           .map((u) => {
-            const set: Record<string, any> = {};
+            // VSP (with when / by whom / which sheet), V+NLC and MOP; the salesman's price is V+NLC + 25%.
+            const set = priceUpdateSet(u, actor.name, file.name);
             if (u.newCost !== null) set.purchasePrice = u.newCost;
-            if (u.newVsp !== null) {
-              set.vsp = u.newVsp;
-              // Kept on the product, so the Admin / Manager can see when the VSP last changed and who changed it.
-              set.vspUpdatedAt = new Date();
-              set.vspUpdatedBy = actor.name;
-              set.vspUpdatedFrom = file.name;
-            }
-            // The sheet's V+NLC and MOP (owner, 2026-11-26): the salesman's price is V+NLC + 25%.
-            if (u.newVnlc !== null && u.newVnlc !== undefined) set.vNlc = u.newVnlc;
-            if (u.newMop !== null && u.newMop !== undefined) set.mop = u.newMop;
             return { updateOne: { filter: { _id: u.itemId }, update: { $set: set } } };
           })
       );

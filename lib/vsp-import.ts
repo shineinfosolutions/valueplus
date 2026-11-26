@@ -76,14 +76,18 @@ const formatPrice = (n: number | null) => (n === null ? "-" : String(n));
 // are used when it has any, the other names only when it has none.
 const MODEL_HEADER = /^model$/i;
 // V-Guard's sheet spells it "MODAL" (Stabilizer tab) and calls it "SKU Name" (battery tab).
-const MODEL_HEADER_FALLBACK = /^(model\s*(no\.?|number|code)|modal|product|product\s*(code|model)|item\s*code|sku(\s*name)?)$/i;
+// Bajaj / Havells call it "Model Name", LG's DF tab "Models" (owner, 2026-11-26: every sheet's V+NLC is read).
+const MODEL_HEADER_FALLBACK = /^(model\s*(no\.?|number|code|name)|models|modal|product|product\s*(code|model)|item\s*code|sku(\s*name)?)$/i;
 // Some sheets (e.g. Voltas) have no model column at all, only the brand's own
 // description ("VOLTAS CVF191SA3-P-GE"); the model is read out of that text.
-const DESCRIPTION_HEADER = /^(material\s*)?desc(ription)?$/i;
+// "Product Description" (Carrier), "Model Description" (Voltas Commercial), "Item Description" (Bajaj cooler).
+const DESCRIPTION_HEADER = /^((material|product|model|item)\s*)?desc(ription)?$/i;
 const isModelHeader = (c: string) => MODEL_HEADER.test(c) || MODEL_HEADER_FALLBACK.test(c) || DESCRIPTION_HEADER.test(c);
 // Some tabs (e.g. Lloyd washing machines and refrigerators) have no model column, only the brand's material code
 // ("GLWS705ARDVG"), which is the model. Used only when a tab has none of the columns above.
 const MATERIAL_HEADER = /^material(\s*code)?$/i;
+// JBL's sheet has only the "SKU Code" ("JBLSB590BLKIN"): the model, used only when a tab has none of the columns above.
+const SKU_HEADER = /^sku\s*code$/i;
 
 /**
  * Model numbers found in free text: every word that has both letters and digits and
@@ -125,6 +129,7 @@ export function parseVspWorkbook(data: Buffer | ArrayBuffer | Uint8Array): { row
     // "Product" / "Model No."); a tab without one is reported, not guessed at.
     let headerIndex = grid.findIndex((r) => r.some((c) => isModelHeader(clean(c))));
     if (headerIndex < 0) headerIndex = grid.findIndex((r) => r.some((c) => MATERIAL_HEADER.test(clean(c))));
+    if (headerIndex < 0) headerIndex = grid.findIndex((r) => r.some((c) => SKU_HEADER.test(clean(c))));
     if (headerIndex < 0) {
       notes.push({ sheet, message: `Sheet "${sheet}" was skipped: it has no "Model" or "Product" column.` });
       continue;
@@ -151,6 +156,9 @@ export function parseVspWorkbook(data: Buffer | ArrayBuffer | Uint8Array): { row
     const descIndexes = header.map((c, i) => (DESCRIPTION_HEADER.test(c) ? i : -1)).filter((i) => i >= 0);
     if (modelIndexes.length === 0 && descIndexes.length === 0) {
       modelIndexes = header.map((c, i) => (MATERIAL_HEADER.test(c) ? i : -1)).filter((i) => i >= 0);
+    }
+    if (modelIndexes.length === 0 && descIndexes.length === 0) {
+      modelIndexes = header.map((c, i) => (SKU_HEADER.test(c) ? i : -1)).filter((i) => i >= 0);
     }
     const sapIndex = header.findIndex((c) => /sap\s*code/i.test(c) || /^vp\s*code$/i.test(c));
     const codeIndexes = header
@@ -194,7 +202,8 @@ export function parseVspWorkbook(data: Buffer | ArrayBuffer | Uint8Array): { row
       const fromCompact = models.filter((m) => /\s/.test(m)).map(compactModelKey).filter(Boolean);
       const modelKeys = Array.from(new Set([...fromModels, ...fromDescriptions, ...fromCompact]));
       const codes = codeIndexes.map((idx) => clean(row[idx])).filter((c) => !/^[-–]?$/.test(c));
-      if (modelKeys.length === 0 && codes.length === 0) continue;
+      // A short phone model ("S2(8+256G)") has no model key but is still matched as a phone (phoneKey).
+      if (modelKeys.length === 0 && codes.length === 0 && !phoneKey(model)) continue;
 
       const sapCode = sapIndex >= 0 ? clean(row[sapIndex]) : "";
       rows.push({
@@ -225,6 +234,27 @@ export function vnlcColumn(header: string[]): number {
   const plain = all.filter((i) => !/current|diwali|special|till/i.test(header[i]));
   const pick = plain.find((i) => /new|revised|from/i.test(header[i])) ?? plain[0];
   return pick ?? all[0];
+}
+
+/**
+ * The fields a price-sheet update writes on one product: the VSP (with when / by whom / from which sheet), the V+NLC
+ * and the MOP. Never the purchase price (see the top of this file).
+ */
+export function priceUpdateSet(
+  u: { newVsp: number | null; newVnlc?: number | null; newMop?: number | null },
+  by: string,
+  from: string
+): Record<string, any> {
+  const set: Record<string, any> = {};
+  if (u.newVsp !== null) {
+    set.vsp = u.newVsp;
+    set.vspUpdatedAt = new Date();
+    set.vspUpdatedBy = by;
+    set.vspUpdatedFrom = from;
+  }
+  if (u.newVnlc !== null && u.newVnlc !== undefined) set.vNlc = u.newVnlc;
+  if (u.newMop !== null && u.newMop !== undefined) set.mop = u.newMop;
+  return set;
 }
 
 export interface VspMatchResult {
@@ -290,6 +320,51 @@ export function itemModelKeys(name: any): string[] {
   return Array.from(keys);
 }
 
+
+/**
+ * A phone in a price sheet ("Y31 5G(6+256G)", "realme 16 Pro+ 5G (8GB+128GB)", "F33 Pro 5G CPH2835 8+256GB") and in
+ * the catalog ("VIVO Y31 5G DIAMOND GREEN 6/256GB", "OPPO F33 PRO 5G CPH2835 INDIA 256GB 8GB STARRY") are written
+ * differently; they are the same phone when the RAM, the storage and the model words (those with a digit, plus Pro /
+ * Plus / FE / Ultra ...) are the same. The colour, "5G", "India" and the RMX / CPH code are left out (owner,
+ * 2026-11-26: every sheet's V+NLC is used).
+ */
+const PHONE_WORDS = new Set(["PRO", "PLUS", "MAX", "ULTRA", "LITE", "FE", "NEO", "POWER", "PRIME", "MINI", "ELITE", "EDGE", "AIR"]);
+
+export function phoneKey(text: any): { ram: number; rom: number; model: string } | null {
+  let s = clean(text).toUpperCase();
+  let ram = 0;
+  let rom = 0;
+  const pair = s.match(/(\d{1,4})\s*(?:GB|G)?\s*[+\/]\s*(\d{1,4})\s*(?:GB|G|TB)?/) || s.match(/(\d{1,4})\s*GB\s*[\s,\/]\s*(\d{1,4})\s*GB/);
+  if (pair) {
+    const [a, b] = [Number(pair[1]), Number(pair[2])].sort((x, y) => x - y);
+    if (b < 32 || a > 24) return null;
+    ram = a;
+    rom = b;
+    s = s.replace(pair[0], " ");
+  } else {
+    const one = s.match(/(\d{2,4})\s*GB/);
+    if (!one || Number(one[1]) < 32) return null;
+    rom = Number(one[1]);
+    s = s.replace(one[0], " ");
+  }
+  s = s.replace(/([A-Z0-9])\+(?=[\s(]|$)/g, "$1 PLUS ");
+  const words = new Set<string>();
+  for (const w of s.split(/[^A-Z0-9]+/)) {
+    if (!w) continue;
+    if (/^[2-5]G$/.test(w) || /^(RMX|CPH|SM)\d+/.test(w) || /^\d{4,}$/.test(w)) continue;
+    if (/\d/.test(w) || PHONE_WORDS.has(w)) words.add(w);
+  }
+  if (words.size === 0) return null;
+  return { ram, rom, model: Array.from(words).sort().join(" ") };
+}
+
+/** The brand a phone row belongs to: the tab's name ("VIVO"), else the row's first word ("REDMI A7 PRO 5G ..."). */
+function phoneBrandOf(row: VspSheetRow): string {
+  const tab = clean(row.sheet).toUpperCase();
+  const brand = /^[A-Z]+$/.test(tab) && !/^(OTHER|SHEET)/.test(tab) ? tab : clean(row.model).toUpperCase().split(/\s+/)[0] || "";
+  return brand === "APPLE" ? "IPHONE" : brand;
+}
+
 export function matchVspRows(rows: VspSheetRow[], items: any[]): VspMatchResult {
   const itemsByModel = new Map<string, any[]>();
   const itemsByCode = new Map<string, any>();
@@ -317,6 +392,20 @@ export function matchVspRows(rows: VspSheetRow[], items: any[]): VspMatchResult 
     }
     for (const key of row.modelKeys) {
       for (const item of itemsByModel.get(key) || []) matched.set(String(item._id), item);
+    }
+
+    // A phone written differently in the sheet and the catalog: same brand, RAM, storage and model words.
+    if (matched.size === 0) {
+      const pk = phoneKey(row.model);
+      const brand = pk ? phoneBrandOf(row) : "";
+      if (pk && brand) {
+        for (const item of items) {
+          const ik = phoneKey(item.name);
+          if (!ik || ik.ram !== pk.ram || ik.rom !== pk.rom || ik.model !== pk.model) continue;
+          if (!`${item.brand || ""} ${item.name || ""}`.toUpperCase().includes(brand)) continue;
+          matched.set(String(item._id), item);
+        }
+      }
     }
 
     if (matched.size === 0) {

@@ -766,6 +766,21 @@ function ItemsPageContent() {
     queryClient.invalidateQueries({ queryKey: ["fix-realme-2"] });
   };
 
+  // One-time (owner, 2026-11-26): every sheet of the VSP folder applied at once (VSP, V+NLC, MOP).
+  const { data: vspFolderLeft } = useQuery({
+    queryKey: ["apply-vsp-folder"],
+    enabled: isAdminOnly,
+    queryFn: async () => Boolean((await (await fetch("/api/admin/apply-vsp-folder")).json())?.data?.left),
+  });
+  const applyVspFolder = async () => {
+    if (!(await appConfirm("Update VSP, V+NLC and MOP of every product from the 18 price sheets of the VSP folder (26 Nov)? The purchase price is not changed."))) return;
+    const json = await (await fetch("/api/admin/apply-vsp-folder", { method: "POST" })).json();
+    if (!json.success) return toast.error(json.error || "Could not update the prices.");
+    toast.success(`Prices updated for ${json.data.applied} products (${json.data.matched} found in the sheets).`);
+    queryClient.invalidateQueries({ queryKey: ["apply-vsp-folder"] });
+    queryClient.invalidateQueries({ queryKey: ["items"] });
+  };
+
   // One-time (owner, 2026-11-23): swap the HWM70-306 serial numbers between SVAK2026RI00100 and SVAK2026RI00187.
   const { data: hwmLeft } = useQuery({
     queryKey: ["fix-hwm70-swap"],
@@ -794,6 +809,11 @@ function ItemsPageContent() {
               Missing serial numbers
             </Button>
             <MissingSerialsDialog open={missingOpen} onClose={() => setMissingOpen(false)} />
+            {vspFolderLeft && (
+              <Button size="sm" className="bg-emerald-600 text-xs text-white hover:bg-emerald-700" onClick={applyVspFolder}>
+                Apply VSP folder prices (26 Nov)
+              </Button>
+            )}
             {hwmLeft && (
               <Button size="sm" className="bg-teal-600 text-xs text-white hover:bg-teal-700" onClick={swapHwm}>
                 Swap HWM70-306 serials (bills 100 / 187)
