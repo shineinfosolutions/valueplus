@@ -834,9 +834,12 @@ export function InvoiceCreationModal({
       if (est.financeDoData) setDoRead({ data: est.financeDoData, existing: null, missing: [], fileName: "the DO sent by the salesman" });
     }
 
+    // The estimate's advance is an Advance Booking receipt, already in the customer's available advance: the whole
+    // available advance (bookings + Receive Payment credit) is deducted, not only the estimate's own amount (owner,
+    // 2026-12-04: ₹54,000 available, only the estimate's ₹20,000 was taken). The tick box still turns it off.
     if (Number(est.paidAmount || est.advanceAmount || 0) > 0) {
       setApplyAdvanceCredit(true);
-      setCustomAdvanceAdjusted(Number(est.paidAmount || est.advanceAmount));
+      setCustomAdvanceAdjusted(null);
     }
 
     toast.success(`Estimate ${est.estimateNumber} items & details imported successfully!`);
