@@ -407,7 +407,10 @@ export async function POST(req: Request) {
     const isSplitInvoice = splitRows.length > 1;
 
     if (splitRows.length > 0) {
-      const invoiceTotal = Number(body.total) || 0;
+      // The rows pay what is left after the advance already deducted on this bill (owner, 2026-12-04: ₹1,54,200 bill,
+      // ₹54,000 advance, split rows ₹1,00,200 were refused as "do not match the invoice total").
+      const advanceOnBill = Math.max(0, Number(body.advanceAdjusted) || 0);
+      const invoiceTotal = Math.max(0, (Number(body.total) || 0) - advanceOnBill);
       const allocated = splitRows.reduce((s: number, p: any) => s + p.amount, 0);
       // Allow a rupee of tolerance for GST rounding, but reject a genuine mismatch
       // rather than silently saving a bill whose parts do not add up.
@@ -415,7 +418,7 @@ export async function POST(req: Request) {
         return NextResponse.json(
           {
             success: false,
-            error: `Split payments (₹${allocated.toFixed(2)}) do not match the invoice total (₹${invoiceTotal.toFixed(2)}).`,
+            error: `Split payments (₹${allocated.toFixed(2)}) do not match the amount to pay (₹${invoiceTotal.toFixed(2)}${advanceOnBill > 0 ? ` after the ₹${advanceOnBill.toFixed(2)} advance` : ""}).`,
           },
           { status: 400 }
         );
