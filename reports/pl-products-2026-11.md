@@ -1,0 +1,113 @@
+# Product-wise Profit & Loss — 1 to 17 November 2026
+
+Source: Cloudflare D1 copy of the bills (read-only), same formula as the P&L page. 137 bill lines, 102 products. Every amount includes GST.
+
+- **Sale** = taxable amount + GST on the bill line (what the customer paid for the product; extended warranty not included).
+- **Cost** = the purchase price saved on the bill line when it was sold; if that price has paise and is before GST, the product's GST is added.
+- **Profit** = Sale − Cost. Expenses are not deducted here (the P&L page deducts them for net profit).
+- **Totals:** Sale ₹21,38,890 · GST in sales ₹3,26,271 · Cost ₹19,07,381 · Profit ₹2,31,509.
+
+| # | Product | Qty | Sale (GST incl.) | GST in sale | Cost (GST incl.) | Profit | Margin |
+|---|---|---|---|---|---|---|---|
+| 1 | iPhone 17 256GB White (new) (iphone 17 @99900/-) | 1 | ₹98,000 | ₹14,949 | ₹81,405 | ₹16,595 | 16.9% |
+| 2 | HTW85-178BBKN- HAIER | 1 | ₹15,000 | ₹2,288 | ₹0 | ₹15,000 | 100.0% |
+| 3 | 50P7GT-P-HAIER LED | 1 | ₹37,500 | ₹5,720 | ₹26,172 | ₹11,328 | 30.2% |
+| 4 | P9555SKAZ.ABMQEIL- LG | 4 | ₹65,000 | ₹9,915 | ₹59,320 | ₹5,680 | 8.7% |
+| 5 | HTW110-178FL(HAIER SEMI AUTO WM) | 1 | ₹17,000 | ₹2,593 | ₹11,500 | ₹5,500 | 32.4% |
+| 6 | HSI52VP-G3NB-I- HAIER | 2 | ₹65,998 | ₹10,067 | ₹60,800 | ₹5,198 | 7.9% |
+| 7 | VP0011389 - NEO DF278 PRM TITAN | 2 | ₹50,000 | ₹7,627 | ₹45,100 | ₹4,900 | 9.8% |
+| 8 | HW100-DM14F9BKU1- HAIER | 1 | ₹45,000 | ₹6,864 | ₹40,200 | ₹4,800 | 10.7% |
+| 9 | AQUAGUARD SURE CHAMP RO+UV 1X- EUREKA FORBES | 3 | ₹28,500 | ₹4,347 | ₹23,730 | ₹4,770 | 16.7% |
+| 10 | AISEN A43FDS962- AISEN | 2 | ₹36,000 | ₹5,492 | ₹31,400 | ₹4,600 | 12.8% |
+| 11 | realme 16x 5G 6GB 128GB Endurance Brown India RMX5270 INREALME | 1 | ₹30,000 | ₹4,576 | ₹25,454 | ₹4,546 | 15.2% |
+| 12 | STAINWASH PRO H 7.5KG GREY 10YRMW-31631(WHIRLP00L WASHING MACHINE) | 1 | ₹19,500 | ₹2,975 | ₹15,000 | ₹4,500 | 23.1% |
+| 13 | GLWT805L40CB- LLOYD | 2 | ₹43,500 | ₹6,636 | ₹39,380 | ₹4,120 | 9.5% |
+| 14 | VP0005648 - STAINWASH PRO H 7.5 KG | 2 | ₹38,390 | ₹5,856 | ₹34,400 | ₹3,990 | 10.4% |
+| 15 | VP0013582 - H43S80GFX- HAIER | 2 | ₹55,500 | ₹8,466 | ₹51,780 | ₹3,720 | 6.7% |
+| 16 | EI3V-C1(I)-PIVORY(HAIER WATER HEATER) | 1 | ₹3,500 | ₹534 | ₹0 | ₹3,500 | 100.0% |
+| 17 | GHWRHNE025 HAVELLS CARINA NEO- HAVELLS | 2 | ₹18,690 | ₹2,851 | ₹15,200 | ₹3,490 | 18.7% |
+| 18 | FHB1209Z4B.APBQEIL- LG | 1 | ₹38,000 | ₹5,797 | ₹34,600 | ₹3,400 | 8.9% |
+| 19 | HW70-IM12929BK(HAIER WASHING MACHINE) | 1 | ₹31,110 | ₹4,746 | ₹27,760 | ₹3,350 | 10.8% |
+| 20 | VT 250- V-GUARD | 1 | ₹19,500 | ₹2,975 | ₹16,250 | ₹3,250 | 16.7% |
+| 21 | GLWMS90HSGEX- LLOYD | 2 | ₹31,200 | ₹4,759 | ₹28,030 | ₹3,170 | 10.2% |
+| 22 | 43NU875BPLA.ATR- LG | 1 | ₹33,500 | ₹5,110 | ₹30,370 | ₹3,130 | 9.3% |
+| 23 | AQUAGUARD ENRICH SENZA ROUVCUALK 2X WQI- EUREKA | 1 | ₹15,000 | ₹2,288 | ₹12,000 | ₹3,000 | 20.0% |
+| 24 | VP0011330 - NEO 278GD PRM CRYSTAL | 1 | ₹27,500 | ₹4,195 | ₹24,550 | ₹2,950 | 10.7% |
+| 25 | NEO 278GD PRM CRYSTAL BLACK(2S)-Y 22328- WHIRLPOOL | 1 | ₹27,500 | ₹4,195 | ₹24,550 | ₹2,950 | 10.7% |
+| 26 | OPPO K14X 5G CPH2871 INDIA 128GB 4GB ICY BLUE IN- OPPO | 1 | ₹21,000 | ₹3,203 | ₹18,268 | ₹2,732 | 13.0% |
+| 27 | LLOYD 43PS850G (QLED)-LLOYD | 1 | ₹32,500 | ₹4,958 | ₹29,800 | ₹2,700 | 8.3% |
+| 28 | P7510RRAZ.ABGQEIL- LG | 4 | ₹49,300 | ₹7,520 | ₹46,640 | ₹2,660 | 5.4% |
+| 29 | GHFMGEAR055 SEGNO PLUS 3 JAR 550W MG-HAVELLS | 6 | ₹17,800 | ₹2,715 | ₹15,160 | ₹2,640 | 14.8% |
+| 30 | ACE 8.5 TRB DRY XTRAA PURPLE DZL (10YR) 30350- WHIRLPOOL | 2 | ₹27,700 | ₹4,225 | ₹25,160 | ₹2,540 | 9.2% |
+| 31 | GLD1936YAWG.AWGZEBN- LG | 2 | ₹32,800 | ₹5,003 | ₹30,300 | ₹2,500 | 7.6% |
+| 32 | GLS18I3AGCHC- LLOYD | 1 | ₹32,999 | ₹5,034 | ₹30,500 | ₹2,499 | 7.6% |
+| 33 | Faber FMG 500 3J VITA | 3 | ₹7,100 | ₹1,083 | ₹4,800 | ₹2,300 | 32.4% |
+| 34 | VP0011320 - 3D COOL PRO 15T 3S INV | 1 | ₹31,000 | ₹4,729 | ₹28,750 | ₹2,250 | 7.3% |
+| 35 | VP0008978 - HWM70-306ES5N1- | 1 | ₹16,500 | ₹2,517 | ₹14,300 | ₹2,200 | 13.3% |
+| 36 | VP0009024 - ACE XL 9 DMIX GREY | 1 | ₹15,500 | ₹2,364 | ₹13,370 | ₹2,130 | 13.7% |
+| 37 | GLT2816WXDS.ADSZEBN-LG | 1 | ₹29,000 | ₹4,424 | ₹26,980 | ₹2,020 | 7.0% |
+| 38 | 260 IMPRO ROY 3S WINE BREEZE-Z WHIRLPOOL | 1 | ₹20,500 | ₹3,127 | ₹18,550 | ₹1,950 | 9.5% |
+| 39 | JAADOO 1250 MILI | 1 | ₹7,800 | ₹1,190 | ₹5,850 | ₹1,950 | 25.0% |
+| 40 | GLD1936YAPZ.APZZEBN-LG | 1 | ₹16,700 | ₹2,547 | ₹14,780 | ₹1,920 | 11.5% |
+| 41 | HAF-D503B HAIER AIR FRYER- HAIER | 4 | ₹18,900 | ₹2,883 | ₹17,000 | ₹1,900 | 10.1% |
+| 42 | VP0011114 - HWM85-H326BK- HAIER | 1 | ₹21,500 | ₹3,280 | ₹19,600 | ₹1,900 | 8.8% |
+| 43 | H40K85GFX- HAIER | 1 | ₹22,000 | ₹3,356 | ₹20,100 | ₹1,900 | 8.6% |
+| 44 | AISEN A95DMHV18 (VIRAT 95 LTR)BROWN(ASISEN COOLERS) | 1 | ₹10,800 | ₹1,647 | ₹8,950 | ₹1,850 | 17.1% |
+| 45 | HTW140-196BK- HAIER | 1 | ₹19,500 | ₹2,975 | ₹17,670 | ₹1,830 | 9.4% |
+| 46 | GLT2216WYOB.DOBZEBN-LG | 1 | ₹23,000 | ₹3,508 | ₹21,170 | ₹1,830 | 8.0% |
+| 47 | WTT70UHA/BRSSWH5POD 1200586-VOLTASBEKO | 1 | ₹10,500 | ₹1,602 | ₹8,700 | ₹1,800 | 17.1% |
+| 48 | AISEN A55DMH490 (STYLO)(AISEN COOLER) | 1 | ₹8,500 | ₹1,297 | ₹6,760 | ₹1,740 | 20.5% |
+| 49 | H43K85FFX-HAIER LED | 1 | ₹25,500 | ₹3,890 | ₹23,790 | ₹1,710 | 6.7% |
+| 50 | P115ASLAZ.ABLQEIL- LG | 1 | ₹19,800 | ₹3,020 | ₹18,160 | ₹1,640 | 8.3% |
+| 51 | ACE XL 9 DMIX GREY DAZZLE (10)-WHIRLPOOL | 1 | ₹15,000 | ₹2,288 | ₹13,370 | ₹1,630 | 10.9% |
+| 52 | VP0012934 - LLOYD 43FS501J (LED)- | 1 | ₹27,000 | ₹4,119 | ₹25,400 | ₹1,600 | 5.9% |
+| 53 | VP0011686 - HFC-510DET5- HAIER | 1 | ₹30,000 | ₹4,576 | ₹28,400 | ₹1,600 | 5.3% |
+| 54 | LE32A7-N(HAIER PANEL) | 1 | ₹15,500 | ₹2,364 | ₹13,910 | ₹1,590 | 10.3% |
+| 55 | Hob Cooktop Power 4BB BK- FRANKE FABER | 2 | ₹10,900 | ₹1,663 | ₹9,360 | ₹1,540 | 14.1% |
+| 56 | VP0005605 - ACE 7.0 SUP SOAK (GREY) | 1 | ₹11,500 | ₹1,754 | ₹9,960 | ₹1,540 | 13.4% |
+| 57 | HSI18KU-CAI4NB-I- HAIER | 1 | ₹35,999 | ₹5,491 | ₹34,500 | ₹1,499 | 4.2% |
+| 58 | 260 IMPRO ROY 3S SAPPHIRE BREEZE-Z- WHIRLPOOL | 1 | ₹20,000 | ₹3,051 | ₹18,550 | ₹1,450 | 7.2% |
+| 59 | 43Q7 Pro- HAIER | 1 | ₹33,500 | ₹5,110 | ₹32,100 | ₹1,400 | 4.2% |
+| 60 | GLWS805EXAVG- LLOYD | 1 | ₹14,000 | ₹2,136 | ₹12,650 | ₹1,350 | 9.6% |
+| 61 | GLWS705ARDVG- LLOYD | 1 | ₹11,200 | ₹1,708 | ₹9,870 | ₹1,330 | 11.9% |
+| 62 | HRD-2115PMGA-N- HAIER | 1 | ₹20,500 | ₹3,127 | ₹19,200 | ₹1,300 | 6.3% |
+| 63 | AISEN A95DMHV18(VIRAT 95 LTR) GREY(AISEN COOLERS) | 1 | ₹10,300 | ₹1,571 | ₹9,080 | ₹1,220 | 11.8% |
+| 64 | ES15V-ESTILE(HAIER WATER HEATER) | 2 | ₹14,000 | ₹2,136 | ₹12,780 | ₹1,220 | 8.7% |
+| 65 | HOB COOKTOP JUMBO 3BB BK- FRANKE FABER | 1 | ₹7,000 | ₹1,068 | ₹5,780 | ₹1,220 | 17.4% |
+| 66 | VP0011579 - HRF-3182PKGA-P- HAIER | 1 | ₹29,500 | ₹4,500 | ₹28,300 | ₹1,200 | 4.1% |
+| 67 | GLDG212CSGCF- LLOYD | 1 | ₹15,000 | ₹2,288 | ₹13,820 | ₹1,180 | 7.9% |
+| 68 | AQUAGUARD ROYALERO+UV+MTDS+ZPP- EUREKA FORBES | 1 | ₹19,200 | ₹2,929 | ₹18,030 | ₹1,170 | 6.1% |
+| 69 | BAJAJ NINJA SERIES CARVE 750W PURPLE- BAJAJ ELECTRICALS | 2 | ₹7,000 | ₹1,068 | ₹5,860 | ₹1,140 | 16.3% |
+| 70 | HWM90-H688BK-HAIER WASHING MACHINE | 1 | ₹24,700 | ₹3,768 | ₹23,570 | ₹1,130 | 4.6% |
+| 71 | HTW85-178BBKN(HAIER WASHING MACHONE) | 1 | ₹14,500 | ₹2,212 | ₹13,400 | ₹1,100 | 7.6% |
+| 72 | VP0002074 - HWM75-H826S6- HAIER | 1 | ₹19,000 | ₹2,898 | ₹17,900 | ₹1,100 | 5.8% |
+| 73 | T70SJMB1Z.ABMQEIL(LG WASHING MACHINE) | 1 | ₹23,000 | ₹3,508 | ₹21,900 | ₹1,100 | 4.8% |
+| 74 | HRD-2112BBSA-N- HAIER | 1 | ₹14,300 | ₹2,181 | ₹13,200 | ₹1,100 | 7.7% |
+| 75 | WW146RTLB.BBLQEIL- LG | 1 | ₹17,800 | ₹2,715 | ₹16,720 | ₹1,080 | 6.1% |
+| 76 | GLWMS75AVGEL- LLOYD | 1 | ₹13,000 | ₹1,983 | ₹11,960 | ₹1,040 | 8.0% |
+| 77 | HTW75-178BBK(HAIER SEMI AUTO) | 1 | ₹11,300 | ₹1,724 | ₹10,300 | ₹1,000 | 8.8% |
+| 78 | HW70-IM12929BK- HAIER | 1 | ₹29,000 | ₹4,424 | ₹28,000 | ₹1,000 | 3.4% |
+| 79 | WHITEMAGIC ELITE 7.0 GREY 10YMW(WHIRLPOOL TOP LOAD0 | 1 | ₹16,000 | ₹2,441 | ₹15,000 | ₹1,000 | 6.3% |
+| 80 | BAJAJ ARMOR SERIES PENTACLE 15L (BLUE BAJAJ ELECTRICALS) | 1 | ₹9,000 | ₹1,373 | ₹8,050 | ₹950 | 10.6% |
+| 81 | H32K82GX- HAIER | 1 | ₹17,000 | ₹2,593 | ₹16,060 | ₹940 | 5.5% |
+| 82 | P8035SRAZA.ABGQEIL- LG | 1 | ₹13,800 | ₹2,105 | ₹12,860 | ₹940 | 6.8% |
+| 83 | 2BRGP6 NEO Glass Gas stove- BAJAJ ELECTRICALS | 1 | ₹4,000 | ₹610 | ₹3,080 | ₹920 | 23.0% |
+| 84 | HRD-2113CRBA-N- HAIER | 1 | ₹15,500 | ₹2,364 | ₹14,600 | ₹900 | 5.8% |
+| 85 | BAJAJ DX 4 NEO DRY IRON (BAJAJ DRY IRONS) | 3 | ₹2,800 | ₹427 | ₹1,905 | ₹895 | 32.0% |
+| 86 | 32LB651BPLA.ATR- LG | 1 | ₹16,500 | ₹2,517 | ₹15,780 | ₹720 | 4.4% |
+| 87 | LLOYD 32HS410J (LED)-LLOYD | 1 | ₹15,800 | ₹2,410 | ₹15,100 | ₹700 | 4.4% |
+| 88 | GHCICEUK220 INFRARED COOKTOP GLO TC22- HAVELLS | 1 | ₹3,700 | ₹564 | ₹3,010 | ₹690 | 18.6% |
+| 89 | HAPIPOLA WAVE TWSGIFT & ACCESSORIES | 1 | ₹900 | ₹137 | ₹264 | ₹636 | 70.7% |
+| 90 | HTW70-178BKN(HAIER WASHING MACHINE) | 1 | ₹10,400 | ₹1,586 | ₹9,800 | ₹600 | 5.8% |
+| 91 | CLASSICO PRO 1200MM GLOSSY WHITE CF- BAJAJ ELECTRICALS | 1 | ₹2,000 | ₹305 | ₹1,570 | ₹430 | 21.5% |
+| 92 | KTX 1.5 DLX KETTLE(BAJAJ KETTLES) | 1 | ₹1,000 | ₹153 | ₹600 | ₹400 | 40.0% |
+| 93 | GHGDIBZB110 DRY IRON HAWK BLUE 1100W(HAVELLS DRY IRONS) | 2 | ₹2,600 | ₹397 | ₹2,240 | ₹360 | 13.8% |
+| 94 | 55NU880BPLA.ATR- LG | 1 | ₹43,500 | ₹6,636 | ₹43,180 | ₹320 | 0.7% |
+| 95 | GHGDIAZP100 DRY IRON ENTICER ROSE PINK 1000W (HAVELLS DRY IRONS) | 1 | ₹1,000 | ₹153 | ₹700 | ₹300 | 30.0% |
+| 96 | BAJAJ 2BR-GP6 2 BURNER GLASS TOP GAS STOVE- BAJAJ ELECTRICALS | 1 | ₹3,500 | ₹534 | ₹3,230 | ₹270 | 7.7% |
+| 97 | GHGDIAXB060 DRY IRON INSTA ROYAL BLUE 600 W (HAVELLS DRY IRONS) | 1 | ₹600 | ₹92 | ₹520 | ₹80 | 13.3% |
+| 98 | GLS18I3AGCHC OU- LLOYD | 1 | ₹1 | ₹0 (no GST) | ₹1 | ₹0 | 0.0% |
+| 99 | HSO52-3NB-I OU- HAIER | 2 | ₹2 | ₹0 (no GST) | ₹2 | ₹0 | 0.0% |
+| 100 | HSO18-4NB-I OU- HAIER | 1 | ₹1 | ₹0 (no GST) | ₹1 | ₹0 | 0.0% |
+| 101 | GHWCBNTWG015 VALERIO 5S 15LTR SP FP WHITE-SWH(HAVELLS WATER HEATER) | 1 | ₹9,500 | ₹1,449 | ₹9,750 | ₹-250 | -2.6% |
+| 102 | AISEN A11UFB500 TOWER(AISEN MULTIMEDIA SPEAKERS) | 1 | ₹7,500 | ₹1,144 | ₹8,150 | ₹-650 | -8.7% |
