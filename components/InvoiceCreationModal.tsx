@@ -637,7 +637,13 @@ export function InvoiceCreationModal({
   // it sits as a negative outstandingBalance on their record. It is offered
   // as an advance too, after any Advance Booking receipts; the server re-checks
   // the real balance before using it.
-  const selectedCustomerRecord = (customers as any[]).find((c: any) => c._id === billingForm.customerId);
+  // A bill made from an estimate carries the phone but not the customer link (owner, 2026-12-04: Ankita Dwivedi's
+  // ₹34,000 was not deducted), so the customer is also found by the 10-digit phone.
+  const selectedCustomerRecord =
+    (customers as any[]).find((c: any) => c._id === billingForm.customerId) ||
+    (cleanPhoneForAdvance.length >= 10
+      ? (customers as any[]).find((c: any) => String(c.phone || "").replace(/\D/g, "").slice(-10) === cleanPhoneForAdvance.slice(-10))
+      : undefined);
   const accountCredit = Math.max(0, -(Number(selectedCustomerRecord?.outstandingBalance) || 0));
 
   // An edited bill keeps the advance it already deducted (Advance Booking or
